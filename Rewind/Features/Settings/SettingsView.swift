@@ -8,6 +8,7 @@ struct SettingsView: View {
     @State private var tokenInput: String = ""
     @State private var showTokenSheet = false
     @State private var tokenStatusMessage: String?
+    @State private var themeRowFrame: CGRect = .zero
 
     var body: some View {
         @Bindable var app = container
@@ -182,11 +183,20 @@ struct SettingsView: View {
 
             // MARK: - Appearance & Cache
             Section {
-                Picker("Theme", selection: $app.appearance) {
+                Picker("Theme", selection: Binding {
+                    container.appearance
+                } set: { next in
+                    // Spreads from the menu, which sits at the trailing end of the row.
+                    container.changeAppearance(
+                        to: next,
+                        from: CGPoint(x: themeRowFrame.maxX - 32, y: themeRowFrame.midY)
+                    )
+                }) {
                     ForEach(RewindAppearance.allCases) { mode in
                         Text(mode.label).tag(mode)
                     }
                 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { themeRowFrame = $0 }
 
                 Toggle("4×4 Bayer Color Dither", isOn: $app.bayerDitherEnabled)
                     .tint(RewindColor.brand)

@@ -2,7 +2,7 @@
 
 A native SwiftUI companion app for [Rewind](https://github.com/aaronarich/rewind), a self-hosted music listening history and scrobbler. It mirrors your Rewind library onto the phone, browses it offline, and scrobbles Apple Music plays back to your server.
 
-The app follows the Rewind web design: Space Grotesk and Space Mono type, a cobalt-on-paper palette, 1px editorial rules, and the 4×4 Bayer colour dither on artwork. Navigation chrome uses iOS 26 Liquid Glass.
+The app follows the Rewind web design: Space Grotesk and Space Mono type, a primary-colour palette where each section has its own colour, 1px editorial rules, and the 4×4 Bayer colour dither on artwork. Navigation chrome uses iOS 26 Liquid Glass.
 
 ## Features
 
@@ -24,6 +24,9 @@ The app follows the Rewind web design: Space Grotesk and Space Mono type, a coba
 
 - Long lists are paged ten at a time. Reports are downloaded and cached whole, then paged on the device, so moving between pages is instant and works offline.
 - Every control has at least a 44pt touch target, supports Dynamic Type, and is labelled for VoiceOver. Motion respects Reduce Motion.
+- Now Playing shows a cassette walking along the track. The cover crumbles into pixels and rebuilds when the song changes; hold and drag on it to rub away the dither.
+- New scrobbles land in the list with a puff of pixels, and round-number totals set off confetti. These effects are off when Reduce Motion is on.
+- Hold the logo on Overview to rewind to the top. Tap it five times for Game Boy colours.
 - Loading states use a dither motif that matches the artwork: a 4×4 block that fills in Bayer order, and a dithered sweep bar for background refreshes.
 - Album tiles zoom into their album page; paged sections slide in the direction you are paging.
 
@@ -69,6 +72,7 @@ xcodebuild test \
 | `Rewind/App/` | App entry point, dependency container, tab shell |
 | `Rewind/Theme/` | Colours, type scale, layout metrics, shared controls, loading indicators, dither renderer |
 | `Rewind/Models/` | Domain models and API response types |
+| `Rewind/Whimsy/` | Pixel effects: playhead, crumbling covers, confetti, theme wipe |
 | `Rewind/Storage/` | SQLite wrapper and mirror, Keychain, artwork cache |
 | `Rewind/Networking/` | HTTP client and sync engine |
 | `Rewind/Tracking/` | Apple Music scrobbler, Spotify Now Playing |

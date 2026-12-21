@@ -6,6 +6,7 @@ import UIKit
 ///
 /// Crops to a centered square, resamples to `pixels x pixels`, and quantizes each RGB channel
 /// to 4 shades (`0, 85, 170, 255`) using the 4x4 ordered Bayer threshold matrix.
+/// In Game Boy mode it quantizes brightness to that screen's four greens instead.
 /// Running on a 32..112px square bitmap takes <0.5ms and requires zero external shaders or toolchains.
 enum BayerDitherRenderer {
     // 4x4 ordered-dither thresholds matching `BAYER` in `DitheredImage.tsx`.
@@ -19,7 +20,10 @@ enum BayerDitherRenderer {
     private static let shades = 4
     private static let step: Double = 255.0 / Double(shades - 1) // 85.0
 
-    static func dither(_ image: UIImage, pixels: Int) -> UIImage? {
+    /// The Game Boy's own four shades, darkest first.
+    private static let gameBoy: [(UInt8, UInt8, UInt8)] = [(15, 56, 15), (48, 98, 48), (139, 172, 15), (155, 188, 15)]
+
+    static func dither(_ image: UIImage, pixels: Int, palette: DitherPalette = .colour) -> UIImage? {
         let size = max(pixels, 8)
         guard let cgImage = image.cgImage else { return nil }
 
@@ -60,6 +64,15 @@ enum BayerDitherRenderer {
                 let threshold = bayer[bayerRow + (x & 3)]
                 let offset = ((Double(threshold) + 0.5) / 16.0 - 0.5) * step
                 let idx = (y * size + x) * 4
+
+                if palette == .gameBoy {
+                    let light = Double(buffer[idx]) * 0.299
+                        + Double(buffer[idx + 1]) * 0.587
+                        + Double(buffer[idx + 2]) * 0.114
+                    let shade = max(0, min(shades - 1, Int(((light + offset) / step).rounded())))
+                    (buffer[idx], buffer[idx + 1], buffer[idx + 2]) = gameBoy[shade]
+                    continue
+                }
 
                 for channel in 0..<3 {
                     let value = Double(buffer[idx + channel]) + offset

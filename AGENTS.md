@@ -12,14 +12,15 @@ Guidance for AI agents and contributors working on the native iOS companion app 
 ## Directory Layout
 
 - `Rewind/App/` — `@main` entry (`RewindApp.swift`, `BGAppRefreshTask`), DI container (`AppContainer.swift`), Liquid Glass tab shell (`RootTabView.swift`).
-- `Rewind/Theme/` — Design tokens & formatters (`RewindTheme.swift`: `RewindColor`, `RewindFont`, `RewindMetrics`, `RewindFormat`), 4×4 Bayer color dither renderer (`BayerDitherRenderer.swift`), editorial components (`BrandComponents.swift`), shared controls and Liquid Glass pills (`Controls.swift`), dither loading indicators (`LoadingIndicators.swift`).
+- `Rewind/Theme/` — Design tokens & formatters (`RewindTheme.swift`: `RewindColor`, `RewindFont`, `RewindMetrics`, `RewindFormat`), per-band colours (`BandPaint.swift`), 4×4 Bayer color dither renderer (`BayerDitherRenderer.swift`), editorial components (`BrandComponents.swift`), shared controls and Liquid Glass pills (`Controls.swift`), dither loading indicators (`LoadingIndicators.swift`).
 - `Rewind/Models/` — Domain models (`DomainModels.swift`) and Rewind/Inertia/ListenBrainz DTOs (`APIModels.swift`).
+- `Rewind/Whimsy/` — Playful pixel effects: the shared surface (`PixelSurface.swift`), full-screen particles (`PixelField.swift`), app-wide state and overlay (`Whimsy.swift`), large cover effects (`CoverEffects.swift`), cassette playhead (`Playhead.swift`), landing rows (`Landings.swift`), hold to rewind (`HoldToRewind.swift`).
 - `Rewind/Storage/` — `libsqlite3` wrapper (`SQLiteConnection.swift`), actor-isolated SQLite mirror + FTS5 + report cache (`RewindDatabase.swift`), Keychain (`KeychainStore.swift`), two-tier memory/disk artwork + dither cache (`ArtworkCache.swift`).
 - `Rewind/Networking/` — HTTP client (`RewindAPIClient.swift`) and sync/caching coordinator (`SyncEngine.swift`).
 - `Rewind/Tracking/` — On-device Apple Music scrobbler (`AppleMusicScrobbler.swift`), foreground-only Spotify live Now Playing (`SpotifyRemoteTracker.swift`), unified Now Playing coordinator (`NowPlayingCoordinator.swift`).
 - `Rewind/Features/` — Views grouped by feature (`Overview`, `Library`, `History`, `Search`, `NowPlaying`, `Onboarding`, `Settings`).
 - `Rewind/Resources/` — `Info.plist`, `Assets.xcassets`, bundled OFL fonts (`SpaceGrotesk-Variable.ttf`, `SpaceMono-Regular.ttf`, `SpaceMono-Bold.ttf`).
-- `RewindTests/` — Swift Testing suites (`RewindDatabaseTests`, `AppleMusicDiffTests`, `SyncEngineTests`, `ThemeFormattingTests`, `PaginationTests`).
+- `RewindTests/` — Swift Testing suites (`RewindDatabaseTests`, `AppleMusicDiffTests`, `SyncEngineTests`, `ThemeFormattingTests`, `PaginationTests`, `WhimsyTests`).
 - `RewindUITests/` — XCTest UI smoke tests that drive the Demo Library (no server needed): glass controls receive taps, every paged section pages, menus/year filter/search/album zoom work, plus a system hit-region accessibility audit.
 - `backend-patch/` — Optional 2-endpoint Rust patch for `aaronarich/rewind` adding cursor sync (`GET /api/sync/listens`) and authenticated delete (`DELETE /api/sync/listens/{listen}`).
 
@@ -28,8 +29,10 @@ Guidance for AI agents and contributors working on the native iOS companion app 
 Match `aaronarich/rewind`'s web aesthetic (`resources/css/app.css`) faithfully:
 
 - **Palette (`RewindColor`):**
-  - Brand cobalt `#2732FF` for fills carrying white text (BrandMark, active pills, bar charts, Now Playing banner).
-  - Accent `#2732FF` (light) / `#7A84FF` (dark) for text, borders, and outlines on paper.
+  - Bruna primaries, matching the web app: blue `#0057A8`, red, green, and yellow. `RewindColor.brand` (blue in both themes) is for fills carrying white text (BrandMark, active pills, Now Playing banner).
+  - `RewindColor.accent` is `BandPaint.lead.accent`: blue on light, yellow on dark.
+  - **Bands (`BandPaint`):** a section sets its colour with `.band(_:)`, and components inside read `\.bandPaint` instead of naming a colour. Overview runs lead (metrics, now playing), red (artists), green (tracks), last (albums), lead (recents); Library and Search give each kind the same colour. Settings stays on lead, because red actions would read as destructive.
+  - The app icon is still cobalt. The launch screen has its own `LaunchBackground` colour, because `AccentColor` turns yellow in dark mode. iOS caches launch screens, so a changed colour may only show after a restart.
   - Paper `#FFFFFF` / `#0A0A0B`, Surface `#FAFAFA` / `#111113`, Ink `#000000` / `#F2F2F3`, 1px editorial Rule `#000000` / `#E4E4E7`.
 - **Typography (`RewindFont`):** Space Grotesk (`Font.custom("Space Grotesk", ...).weight(...)`) for UI copy and headings; Space Mono (`SpaceMono-Regular` / `SpaceMono-Bold`) with `.monospacedDigit()` for metrics, ranks, timestamps, and uppercase micro-labels.
 - **4×4 Bayer Color Dither (`BayerDitherRenderer`):** Exact CoreGraphics port of `DitheredImage.tsx` (4×4 Bayer matrix, 4 shades/channel, centered square crop, `.interpolation(.none)` overlay cached in `ArtworkCache`). Do **not** switch back to `.metal` shaders—requiring Xcode's optional Metal Toolchain breaks CLI builds on machines without it installed.
@@ -50,6 +53,7 @@ One scale, one set of controls. Do not add ad-hoc font sizes, paddings, spinners
 - **Rows:** `RankedArtistRow`, `RankedTrackRow`, `PlayRowView`, `SourceTag` (`Features/Library/RankedRows.swift`), `ListenRowView`, `AlbumGridView`, `TrackRankingListView` (`LibrarySharedViews.swift`). Detail pages share `DetailHeader` and `.detailScreen(...)` (`DetailParts.swift`).
 - **Loading & Empty States (`Theme/LoadingIndicators.swift`):** Never use `ProgressView`. Use `LoadingBand` for a first load with nothing cached, `.refreshIndicator(isActive:)` (the `DitherSweepBar`) when refreshing over cached content, `DitherLoader(size:)` inline in buttons/toolbars, and `EmptyBand` for empty results. All of them hold still under Reduce Motion.
 - **Transitions:** Album tiles zoom into their page via `.zoomSource(id:in:)` / `.zoomDestination(id:in:)`; each tab's `NavigationStack` supplies its own namespace through `\.zoomNamespace`, and `LibraryRoute.album` carries the `zoomSource` id. Paged sections use `.push(from:)` in the paging direction (opacity under Reduce Motion). Metric values use `.contentTransition(.numericText())`.
+- **Whimsy (`Rewind/Whimsy/`):** Gate every playful effect on `whimsy.isPlayful`, which is off under Reduce Motion. Draw with `PixelSurface` and a `PixelAnimation`; its display link sleeps when nothing moves. Use `HoldGesture` for holds, because a SwiftUI long press blocks scrolling. Hidden gestures on the Overview logo: hold to rewind to the top, five quick taps for Game Boy colours.
 - **Accessibility Labels Are Test Hooks:** UI tests find elements by their VoiceOver labels (`"Number 1, …"`, `"Next tracks"`, `"Tracks 11 to 16 of 16"`, `"Sort order"`, `"Show all years"`). Changing a label means updating `RewindUITests`. Do not wrap a `Button` in `.accessibilityElement(children: .ignore)`; it strips the button trait. Set `.accessibilityLabel` on the button instead.
 - **Search Field Stays Visible:** `SearchView` uses `.searchable(placement: .navigationBarDrawer(displayMode: .always))`. With automatic placement the field starts hidden under the large title on some OS versions, leaving the Search tab with nothing to type into.
 
@@ -68,6 +72,7 @@ One scale, one set of controls. Do not add ad-hoc font sizes, paddings, spinners
 
 - **Download Whole, Page Locally:** Server reports are fetched and cached in full, then paged on-device. Every list that can exceed a screen pages through `PagedSection`: Overview (top artists / tracks / albums / recent, 10 per page over the shared top-50 `stats:<range>:50` cache entry that Library also uses), Library (artists / albums / tracks, 10 per page), Search (per-group pages over the widened FTS limits), and all drill-down sections. History is the exception: it is an infinite list that loads older pages from the server on demand.
 - **10 Per Page:** Artist / Album / Track sections (top tracks, top albums, recent plays) render through `PagedSection` (`Features/Library/PagedSection.swift`), which pages the already-downloaded report client-side with a `SectionPager` (Prev / `11–20 OF 87` / Next, 44pt targets, VoiceOver announcements). Pass `rankOffset` / `peakPlays` so ranks and proportion bars stay global across pages, and scroll the section header back into view in `onPageChange`.
+- **Cover Requests:** Views get covers through `container.coverRequest(_:pixels:isLarge:)`, which adds the dither palette and resolves the server's relative `/storage/artwork/…` paths against the server URL. Do not pass a raw `artwork_url` to `ArtworkCache`.
 - **Artwork Is Downsampled Off-Main:** `ArtworkCache` decodes with ImageIO on detached tasks at the display size (`maxPixelSize` 300 for thumbnails, 640 for tiles) and exposes a synchronous `cachedPair` peek so `DitheredArtworkView` renders warm images on the first frame. Do not reintroduce `UIImage(data:)` decoding or disk reads on the actor.
 
 ## Playback Tracking Boundaries

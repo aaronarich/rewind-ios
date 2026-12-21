@@ -43,6 +43,8 @@ struct TagButton: View {
     var isEnabled: Bool = true
     let action: () -> Void
 
+    @Environment(\.bandPaint) private var paint
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 6) {
@@ -56,12 +58,12 @@ struct TagButton: View {
                     icon(systemImage)
                 }
             }
-            .foregroundStyle(isEnabled ? RewindColor.accent : RewindColor.inkSubtle)
+            .foregroundStyle(isEnabled ? paint.accent : RewindColor.inkSubtle)
             .padding(.horizontal, 12)
             .frame(height: RewindMetrics.tagHeight)
-            .background(isEnabled ? RewindColor.brandSoft : Color.clear)
+            .background(isEnabled ? paint.soft : Color.clear)
             .overlay(
-                Rectangle().strokeBorder(isEnabled ? RewindColor.accent : RewindColor.subtleRule, lineWidth: 1)
+                Rectangle().strokeBorder(isEnabled ? paint.accent : RewindColor.subtleRule, lineWidth: 1)
             )
             .minimumHitArea()
         }
@@ -80,32 +82,37 @@ struct TagButton: View {
 struct InlineLinkLabel: View {
     let text: String
     var font: Font = RewindFont.bodyMedium
-    var color: Color = RewindColor.accent
+    /// Defaults to the band's accent.
+    var color: Color? = nil
+
+    @Environment(\.bandPaint) private var paint
 
     var body: some View {
         Text(text)
             .font(font)
-            .foregroundStyle(color)
+            .foregroundStyle(color ?? paint.accent)
             .lineLimit(1)
             .minimumHitArea()
     }
 }
 
-/// Bordered cobalt play-count chip used at the trailing edge of every ranked row.
+/// Bordered play-count chip used at the trailing edge of every ranked row.
 struct PlayCountBadge: View {
     let plays: Int
+
+    @Environment(\.bandPaint) private var paint
 
     var body: some View {
         Text(plays.formatted())
             .font(RewindFont.monoLabelBold)
             .monospacedDigit()
-            .foregroundStyle(RewindColor.accent)
+            .foregroundStyle(paint.accent)
             .lineLimit(1)
             .frame(minWidth: 28)
             .padding(.horizontal, 7)
             .frame(height: 24)
-            .background(RewindColor.brandSoft)
-            .overlay(Rectangle().strokeBorder(RewindColor.accent, lineWidth: 1))
+            .background(paint.soft)
+            .overlay(Rectangle().strokeBorder(paint.accent, lineWidth: 1))
             .accessibilityLabel(RewindFormat.plays(plays))
     }
 }
@@ -128,15 +135,18 @@ struct ProportionBar: View {
     let value: Int
     let peak: Int
     var height: CGFloat = 4
-    var track: Color = RewindColor.brandSoft
+    /// Defaults to the band's soft wash.
+    var track: Color? = nil
+
+    @Environment(\.bandPaint) private var paint
 
     var body: some View {
         Rectangle()
-            .fill(track)
+            .fill(track ?? paint.soft)
             .frame(height: height)
             .overlay(alignment: .leading) {
                 Rectangle()
-                    .fill(RewindColor.brand)
+                    .fill(paint.pop)
                     .scaleEffect(x: fraction, anchor: .leading)
             }
             .accessibilityHidden(true)

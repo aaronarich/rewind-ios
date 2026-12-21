@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Shared header for the Artist / Album / Track drill-downs: hero cover, cobalt eyebrow,
+/// Shared header for the Artist / Album / Track drill-downs: hero cover, accent eyebrow,
 /// display title, and a slot for links and dates. One implementation keeps the three pages
 /// pixel-identical in artwork size, spacing, and type.
 struct DetailHeader<Details: View>: View {
@@ -9,6 +9,8 @@ struct DetailHeader<Details: View>: View {
     let artworkURL: String?
     var onTapArtwork: (() -> Void)? = nil
     @ViewBuilder let details: () -> Details
+
+    @Environment(\.bandPaint) private var paint
 
     var body: some View {
         VStack(spacing: 0) {
@@ -27,7 +29,7 @@ struct DetailHeader<Details: View>: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(eyebrow.uppercased())
                         .font(RewindFont.monoLabel)
-                        .foregroundStyle(RewindColor.accent)
+                        .foregroundStyle(paint.accent)
                     Text(title)
                         .font(RewindFont.displayTitle)
                         .foregroundStyle(RewindColor.ink)

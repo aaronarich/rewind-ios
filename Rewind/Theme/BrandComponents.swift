@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Rewind's signature cobalt square with white double-triangle rewind mark (`BrandMark.tsx`).
+/// Rewind's signature blue square with white double-triangle rewind mark (`BrandMark.tsx`).
 struct BrandMark: View {
     enum Size {
         case sm, md, lg
@@ -132,16 +132,18 @@ struct MetricCell: View {
     let value: String
     var accent: Bool = false
 
+    @Environment(\.bandPaint) private var paint
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(label.uppercased())
                 .font(RewindFont.monoSmall)
-                .foregroundStyle(accent ? RewindColor.accent : RewindColor.inkMuted)
+                .foregroundStyle(accent ? paint.accent : RewindColor.inkMuted)
                 .lineLimit(1)
             Text(value)
                 .font(RewindFont.metricValue)
                 .monospacedDigit()
-                .foregroundStyle(accent ? RewindColor.accent : RewindColor.ink)
+                .foregroundStyle(accent ? paint.accent : RewindColor.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
                 // Digits roll when the range changes instead of snapping.
@@ -168,6 +170,8 @@ struct MetricStrip: View {
 
     let items: [Item]
 
+    @Environment(\.bandPaint) private var paint
+
     var body: some View {
         HStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
@@ -177,11 +181,11 @@ struct MetricStrip: View {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(item.label.uppercased())
                         .font(RewindFont.monoSmall)
-                        .foregroundStyle(item.accent ? RewindColor.accent : RewindColor.inkMuted)
+                        .foregroundStyle(item.accent ? paint.accent : RewindColor.inkMuted)
                     Text(item.value)
                         .font(RewindFont.metricCompact)
                         .monospacedDigit()
-                        .foregroundStyle(item.accent ? RewindColor.accent : RewindColor.ink)
+                        .foregroundStyle(item.accent ? paint.accent : RewindColor.ink)
                         .minimumScaleFactor(0.6)
                         .contentTransition(.numericText())
                         .animation(.snappy(duration: 0.35), value: item.value)
@@ -211,34 +215,29 @@ struct DitheredArtworkView: View {
     var allowPressReveal: Bool = true
 
     private struct LoadedArtwork {
-        let key: String
+        let key: CoverRequest
         let original: UIImage
         let dithered: UIImage?
     }
 
     @Environment(AppContainer.self) private var container
+    @Environment(\.bandPaint) private var paint
     @State private var loaded: LoadedArtwork?
     @State private var isPressed = false
 
-    /// Small thumbnails use Spotify's 300px rendition; everything is downsampled to what is drawn.
-    private var request: (url: String, maxPixelSize: Int)? {
-        guard let raw = urlString, !raw.isEmpty else { return nil }
-        return pixelGrid <= 64
-            ? (RewindFormat.spotifyThumbnailURL(raw), 300)
-            : (raw, 640)
+    private var request: CoverRequest? {
+        container.coverRequest(urlString, pixels: Int(pixelGrid))
     }
-
-    private var loadKey: String { "\(urlString ?? "")-\(Int(pixelGrid))" }
 
     /// Loaded state for this exact URL, or a synchronous warm-cache hit so rows scrolled back
     /// into view (and screens revisited) render artwork on the first frame with no placeholder flash.
     private var artwork: (original: UIImage, dithered: UIImage?)? {
-        if let loaded, loaded.key == loadKey {
+        guard let request else { return nil }
+        if let loaded, loaded.key == request {
             return (loaded.original, loaded.dithered)
         }
-        guard let request else { return nil }
         return container.artworkCache
-            .cachedPair(for: request.url, pixels: Int(pixelGrid), maxPixelSize: request.maxPixelSize)
+            .cachedPair(for: request)
             .map { ($0.original, $0.dithered) }
     }
 
@@ -275,14 +274,21 @@ struct DitheredArtworkView: View {
             }
             .contentShape(shape)
             .modifier(PressRevealModifier(enabled: allowPressReveal, isPressed: $isPressed))
-            .task(id: loadKey) {
+            .task(id: request) {
                 await loadArtwork()
             }
     }
 
     private var placeholderView: some View {
         ZStack {
-            (accentPlaceholder ? RewindColor.brand : RewindColor.surface)
+            if accentPlaceholder {
+                RewindColor.brand
+            } else {
+                // Where a cover will be: a flat 50% dither of the band's paint.
+                RewindColor.surface
+                DitherCheckerboard()
+                    .fill(paint.pop.opacity(0.24))
+            }
             Image(systemName: "opticaldisc")
                 .font(.system(size: 18, weight: .light))
                 .foregroundStyle(accentPlaceholder ? Color.white.opacity(0.8) : RewindColor.inkSubtle)
@@ -290,30 +296,21 @@ struct DitheredArtworkView: View {
     }
 
     private func loadArtwork() async {
-        let key = loadKey
         guard let request else {
             loaded = nil
             return
         }
         // Already in memory: adopt it without animating (the body is showing it via the peek).
-        if let warm = container.artworkCache.cachedPair(
-            for: request.url,
-            pixels: Int(pixelGrid),
-            maxPixelSize: request.maxPixelSize
-        ) {
-            loaded = LoadedArtwork(key: key, original: warm.original, dithered: warm.dithered)
+        if let warm = container.artworkCache.cachedPair(for: request) {
+            loaded = LoadedArtwork(key: request, original: warm.original, dithered: warm.dithered)
             return
         }
-        let pair = await container.artworkCache.ditheredImage(
-            for: request.url,
-            pixels: Int(pixelGrid),
-            maxPixelSize: request.maxPixelSize
-        )
+        let pair = await container.artworkCache.ditheredImage(for: request)
         guard !Task.isCancelled else { return }
         // Covers that had to be fetched or decoded resolve out of the placeholder;
         // warm-cache hits never reach this path so scrolling stays instant.
         withAnimation(.easeOut(duration: 0.22)) {
-            loaded = pair.map { LoadedArtwork(key: key, original: $0.original, dithered: $0.dithered) }
+            loaded = pair.map { LoadedArtwork(key: request, original: $0.original, dithered: $0.dithered) }
         }
     }
 }
@@ -333,16 +330,31 @@ private struct PressRevealModifier: ViewModifier {
     }
 }
 
-/// Full-screen artwork lightbox revealing the crisp undithered album cover.
+/// Every other 2pt cell, filling its frame.
+struct DitherCheckerboard: Shape {
+    var cell: CGFloat = 2
+
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        let columns = Int((rect.width / cell).rounded(.up)), rows = Int((rect.height / cell).rounded(.up))
+        for y in 0..<max(0, rows) {
+            for x in stride(from: y % 2, to: columns, by: 2) {
+                path.addRect(CGRect(
+                    x: rect.minX + CGFloat(x) * cell, y: rect.minY + CGFloat(y) * cell, width: cell, height: cell
+                ))
+            }
+        }
+        return path
+    }
+}
+
+/// Full-screen artwork lightbox. The cover snaps into focus and settles on the crisp undithered original.
 struct ArtworkLightboxSheet: View {
     let urlString: String
     let title: String
     let subtitle: String?
 
     @Environment(\.dismiss) private var dismiss
-    @Environment(AppContainer.self) private var container
-    @State private var fullImage: UIImage?
-    @State private var ditheredImage: UIImage?
     @State private var showDithered = false
 
     var body: some View {
@@ -351,31 +363,10 @@ struct ArtworkLightboxSheet: View {
                 RewindColor.paper.ignoresSafeArea()
                 VStack(spacing: 20) {
                     Spacer()
-                    Group {
-                        if let fullImage {
-                            ZStack {
-                                Image(uiImage: fullImage)
-                                    .resizable()
-                                    .scaledToFill()
-                                if let ditheredImage {
-                                    Image(uiImage: ditheredImage)
-                                        .interpolation(.none)
-                                        .resizable()
-                                        .scaledToFill()
-                                        .opacity(showDithered ? 1 : 0)
-                                        .animation(.easeOut(duration: 0.2), value: showDithered)
-                                }
-                            }
-                            .aspectRatio(1, contentMode: .fit)
-                            .clipped()
-                            .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
-                        } else {
-                            DitherLoader(size: 44)
-                                .frame(maxWidth: .infinity)
-                                .aspectRatio(1, contentMode: .fit)
-                        }
-                    }
-                    .padding(.horizontal, 24)
+                    LargeCoverView(urlString: urlString, isDithered: showDithered, snapsIntoFocus: true)
+                        .padding(.horizontal, 24)
+                        .accessibilityElement(children: .ignore)
+                        .accessibilityLabel("Album artwork")
 
                     VStack(spacing: 4) {
                         Text(title)
@@ -407,12 +398,6 @@ struct ArtworkLightboxSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
                         .font(RewindFont.bodyMedium)
-                }
-            }
-            .task {
-                if let pair = await container.artworkCache.ditheredImage(for: urlString, pixels: 112, maxPixelSize: 1280) {
-                    fullImage = pair.original
-                    ditheredImage = pair.dithered
                 }
             }
         }

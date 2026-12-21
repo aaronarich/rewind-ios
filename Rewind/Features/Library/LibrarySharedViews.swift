@@ -207,6 +207,8 @@ struct YearBarChartView: View {
     var selectedYear: Int? = nil
     var onSelectYear: ((Int?) -> Void)? = nil
 
+    @Environment(\.bandPaint) private var paint
+
     private static let plotHeight: CGFloat = 112
     private static let valueLabelHeight: CGFloat = 16
     private static let fitLimit = 7
@@ -229,7 +231,7 @@ struct YearBarChartView: View {
                     if let selectedYear {
                         Text(String(selectedYear))
                             .font(RewindFont.monoMetricBold)
-                            .foregroundStyle(RewindColor.accent)
+                            .foregroundStyle(paint.accent)
                     }
                     Spacer(minLength: 8)
                     if let onSelectYear, selectedYear != nil {
@@ -291,12 +293,12 @@ struct YearBarChartView: View {
                         .font(isSelected ? RewindFont.monoMicroBold : RewindFont.monoMicro)
                         .monospacedDigit()
                         .foregroundStyle(
-                            isSelected ? RewindColor.accent : (isDimmed ? RewindColor.inkSubtle : RewindColor.ink)
+                            isSelected ? paint.accent : (isDimmed ? RewindColor.inkSubtle : RewindColor.ink)
                         )
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
                     Rectangle()
-                        .fill(isDimmed ? RewindColor.inkSubtle.opacity(0.3) : RewindColor.brand)
+                        .fill(isDimmed ? RewindColor.inkSubtle.opacity(0.3) : paint.pop)
                         .frame(height: barHeight)
                 }
             }
@@ -308,11 +310,11 @@ struct YearBarChartView: View {
 
             Text("’\(String(format: "%02d", year % 100))")
                 .font(isSelected ? RewindFont.monoMicroBold : RewindFont.monoMicro)
-                .foregroundStyle(isSelected ? RewindColor.accent : RewindColor.inkMuted)
+                .foregroundStyle(isSelected ? paint.accent : RewindColor.inkMuted)
                 .lineLimit(1)
         }
         .padding(.vertical, 4)
-        .background(isSelected ? RewindColor.brandTint : Color.clear)
+        .background(isSelected ? paint.tint : Color.clear)
         .contentShape(Rectangle())
 
         // Only years that can actually filter the page are buttons. Read-only charts (album and
@@ -340,7 +342,7 @@ struct YearBarChartView: View {
     }
 }
 
-/// Ranked track rows with cobalt play-proportion underline matching `TrackChart` in `LibraryParts.tsx`.
+/// Ranked track rows with a play-proportion underline matching `TrackChart` in `LibraryParts.tsx`.
 struct TrackRankingListView: View {
     let artist: String
     let tracks: [TrackPlays]

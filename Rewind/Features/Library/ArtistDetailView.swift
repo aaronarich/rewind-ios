@@ -33,65 +33,75 @@ struct ArtistDetailView: View {
                                 }
                             }
                         )
+                        .band(.red)
 
                         Group {
                             if !report.tracks.isEmpty {
-                                SectionBandHeader(
-                                    title: report.selectedYear.map { "Top tracks in \($0)" } ?? "Top tracks",
-                                    trailingLabel: countLabel(report.tracks.count, "track")
-                                )
-                                .id(Section.tracks)
-                                PagedSection(
-                                    items: report.tracks,
-                                    itemNoun: "tracks",
-                                    onPageChange: { scroll(proxy, to: .tracks) }
-                                ) { tracks, offset in
-                                    TrackRankingListView(
-                                        artist: report.artistName,
-                                        tracks: tracks,
-                                        showAlbum: true,
-                                        rankOffset: offset,
-                                        peakPlays: report.tracks.first?.plays
+                                Group {
+                                    SectionBandHeader(
+                                        title: report.selectedYear.map { "Top tracks in \($0)" } ?? "Top tracks",
+                                        trailingLabel: countLabel(report.tracks.count, "track")
                                     )
+                                    .id(Section.tracks)
+                                    PagedSection(
+                                        items: report.tracks,
+                                        itemNoun: "tracks",
+                                        onPageChange: { scroll(proxy, to: .tracks) }
+                                    ) { tracks, offset in
+                                        TrackRankingListView(
+                                            artist: report.artistName,
+                                            tracks: tracks,
+                                            showAlbum: true,
+                                            rankOffset: offset,
+                                            peakPlays: report.tracks.first?.plays
+                                        )
+                                    }
+                                    .id("tracks-\(pageKey)")
+                                    EditorialRule()
                                 }
-                                .id("tracks-\(pageKey)")
-                                EditorialRule()
+                                .band(.green)
                             }
 
                             if !report.albums.isEmpty {
-                                SectionBandHeader(
-                                    title: report.selectedYear.map { "Top albums in \($0)" } ?? "Top albums",
-                                    trailingLabel: countLabel(report.albums.count, "album")
-                                )
-                                .id(Section.albums)
-                                PagedSection(
-                                    items: report.albums,
-                                    itemNoun: "albums",
-                                    onPageChange: { scroll(proxy, to: .albums) }
-                                ) { albums, offset in
-                                    AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+                                Group {
+                                    SectionBandHeader(
+                                        title: report.selectedYear.map { "Top albums in \($0)" } ?? "Top albums",
+                                        trailingLabel: countLabel(report.albums.count, "album")
+                                    )
+                                    .id(Section.albums)
+                                    PagedSection(
+                                        items: report.albums,
+                                        itemNoun: "albums",
+                                        onPageChange: { scroll(proxy, to: .albums) }
+                                    ) { albums, offset in
+                                        AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+                                    }
+                                    .id("albums-\(pageKey)")
+                                    EditorialRule()
                                 }
-                                .id("albums-\(pageKey)")
-                                EditorialRule()
+                                .band(.last)
                             }
 
                             if !report.recent.isEmpty {
-                                SectionBandHeader(
-                                    title: report.selectedYear.map { "Recent plays in \($0)" } ?? "Recent plays",
-                                    trailingLabel: "Latest \(report.recent.count)"
-                                )
-                                .id(Section.recent)
-                                PagedSection(
-                                    items: report.recent,
-                                    itemNoun: "plays",
-                                    onPageChange: { scroll(proxy, to: .recent) }
-                                ) { listens, _ in
-                                    ListenListView(listens: listens) { url, title, subtitle in
-                                        lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                                Group {
+                                    SectionBandHeader(
+                                        title: report.selectedYear.map { "Recent plays in \($0)" } ?? "Recent plays",
+                                        trailingLabel: "Latest \(report.recent.count)"
+                                    )
+                                    .id(Section.recent)
+                                    PagedSection(
+                                        items: report.recent,
+                                        itemNoun: "plays",
+                                        onPageChange: { scroll(proxy, to: .recent) }
+                                    ) { listens, _ in
+                                        ListenListView(listens: listens) { url, title, subtitle in
+                                            lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                                        }
                                     }
+                                    .id("recent-\(pageKey)")
+                                    EditorialRule()
                                 }
-                                .id("recent-\(pageKey)")
-                                EditorialRule()
+                                .band(report.albums.isEmpty ? .last : .lead)
                             }
                         }
                         .opacity(isSwitchingYear ? 0.35 : 1)

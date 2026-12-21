@@ -75,7 +75,7 @@ struct RootTabView: View {
                 }
             }
         }
-        .tint(RewindColor.brand)
+        .tint(RewindColor.accent)
         .tabBarMinimizeBehavior(.onScrollDown)
         .modifier(NowPlayingBottomAccessoryModifier(track: container.nowPlaying.activeTrack) {
             showNowPlayingSheet = true

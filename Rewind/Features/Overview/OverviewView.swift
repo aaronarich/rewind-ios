@@ -19,6 +19,7 @@ struct OverviewView: View {
     @State private var isRefreshingStats = false
     @State private var hasLoadedOnce = false
     @State private var lightboxItem: LightboxItem?
+    @State private var landings = Landings()
 
     let openNowPlaying: () -> Void
 
@@ -47,14 +48,15 @@ struct OverviewView: View {
                     if !hasLoadedOnce && stats.totalListens == 0 {
                         LoadingBand(label: "Loading your listening")
                     } else {
-                        topArtistsBand(proxy)
-                        topTracksBand(proxy)
-                        topAlbumsBand(proxy)
-                        recentBand(proxy)
+                        topArtistsBand(proxy).band(.red)
+                        topTracksBand(proxy).band(.green)
+                        topAlbumsBand(proxy).band(.last)
+                        recentBand(proxy).band(.lead)
                     }
                 }
                 .padding(.bottom, 32)
             }
+            .rewindsToTop(while: container.whimsy.isRewinding)
         }
         .background(RewindColor.paper)
         .navigationTitle("Rewind")
@@ -74,6 +76,19 @@ struct OverviewView: View {
                             .lineLimit(1)
                     }
                 }
+                .frame(minHeight: RewindMetrics.minTapTarget)
+                .contentShape(Rectangle())
+                // Held, the logo winds the page back to the top like a tape. Five quick taps bring out the Game Boy.
+                .gesture(HoldGesture(minimumDuration: 0.35) { _ in
+                    container.whimsy.beginRewind()
+                } onEnd: {
+                    container.whimsy.endRewind()
+                })
+                .simultaneousGesture(TapGesture(count: 5).onEnded {
+                    container.whimsy.toggleGameBoy()
+                })
+                .sensoryFeedback(.impact, trigger: container.whimsy.isRewinding)
+                .sensoryFeedback(.success, trigger: container.whimsy.palette)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Rewind, \(container.username)")
                 .accessibilityAddTraits(.isHeader)
@@ -163,12 +178,14 @@ struct OverviewView: View {
                 EditorialRule()
 
                 HStack(spacing: 14) {
-                    DitheredArtworkView(
-                        urlString: track.artworkURL,
-                        pixelGrid: 56,
-                        accentPlaceholder: true,
-                        allowPressReveal: false
-                    )
+                    CrumblingCover(track: track, request: { container.coverRequest($0, pixels: 56) }) {
+                        DitheredArtworkView(
+                            urlString: track.artworkURL,
+                            pixelGrid: 56,
+                            accentPlaceholder: true,
+                            allowPressReveal: false
+                        )
+                    }
                     .frame(width: 68, height: 68)
 
                     VStack(alignment: .leading, spacing: 3) {
@@ -194,6 +211,14 @@ struct OverviewView: View {
                 }
                 .padding(RewindMetrics.gutter)
                 .background(RewindColor.paper)
+
+                if track.durationMs ?? 0 > 0 {
+                    EditorialRule()
+                    PlayheadView(track: track)
+                        .padding(.horizontal, RewindMetrics.gutter)
+                        .padding(.vertical, 8)
+                        .background(RewindColor.paper)
+                }
 
                 EditorialRule()
             }
@@ -292,7 +317,7 @@ struct OverviewView: View {
                     itemNoun: "scrobbles",
                     onPageChange: { scroll(proxy, to: .recent) }
                 ) { listens, _ in
-                    ListenListView(listens: listens) { url, title, subtitle in
+                    ListenListView(listens: listens, landings: landings) { url, title, subtitle in
                         lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
                     }
                 }
@@ -311,6 +336,7 @@ struct OverviewView: View {
         let depth = Self.chartDepth
         // 1. Always show cached data immediately (0ms) for instant switching between ranges.
         if let latest = try? await container.database.recentListens(limit: depth) {
+            landings.update(latest)
             recent = latest
         }
 

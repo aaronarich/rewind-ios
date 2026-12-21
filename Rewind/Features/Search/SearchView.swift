@@ -75,62 +75,74 @@ struct SearchView: View {
     private func resultsList(_ proxy: ScrollViewProxy) -> some View {
         LazyVStack(spacing: 0) {
             if !results.artists.isEmpty {
-                SectionBandHeader(title: "Artists", trailingLabel: "\(results.artists.count)")
-                    .id(Section.artists)
-                PagedSection(
-                    items: results.artists,
-                    pageSize: 5,
-                    itemNoun: "artists",
-                    onPageChange: { scroll(proxy, to: .artists) }
-                ) { artists, _ in
-                    EditorialRows(items: artists) { _, artist in
-                        RankedArtistRow(artist: artist)
+                Group {
+                    SectionBandHeader(title: "Artists", trailingLabel: "\(results.artists.count)")
+                        .id(Section.artists)
+                    PagedSection(
+                        items: results.artists,
+                        pageSize: 5,
+                        itemNoun: "artists",
+                        onPageChange: { scroll(proxy, to: .artists) }
+                    ) { artists, _ in
+                        EditorialRows(items: artists) { _, artist in
+                            RankedArtistRow(artist: artist)
+                        }
                     }
+                    EditorialRule()
                 }
-                EditorialRule()
+                .band(.red)
             }
 
             if !results.albums.isEmpty {
-                SectionBandHeader(title: "Albums", trailingLabel: "\(results.albums.count)")
-                    .id(Section.albums)
-                PagedSection(
-                    items: results.albums,
-                    pageSize: 4,
-                    itemNoun: "albums",
-                    onPageChange: { scroll(proxy, to: .albums) }
-                ) { albums, _ in
-                    AlbumGridView(albums: albums)
+                Group {
+                    SectionBandHeader(title: "Albums", trailingLabel: "\(results.albums.count)")
+                        .id(Section.albums)
+                    PagedSection(
+                        items: results.albums,
+                        pageSize: 4,
+                        itemNoun: "albums",
+                        onPageChange: { scroll(proxy, to: .albums) }
+                    ) { albums, _ in
+                        AlbumGridView(albums: albums)
+                    }
+                    EditorialRule()
                 }
-                EditorialRule()
+                .band(.last)
             }
 
             if !results.tracks.isEmpty {
-                SectionBandHeader(title: "Tracks", trailingLabel: "\(results.tracks.count)")
-                    .id(Section.tracks)
-                PagedSection(
-                    items: results.tracks,
-                    pageSize: 5,
-                    itemNoun: "tracks",
-                    onPageChange: { scroll(proxy, to: .tracks) }
-                ) { tracks, _ in
-                    EditorialRows(items: tracks) { _, track in
-                        RankedTrackRow(track: track)
+                Group {
+                    SectionBandHeader(title: "Tracks", trailingLabel: "\(results.tracks.count)")
+                        .id(Section.tracks)
+                    PagedSection(
+                        items: results.tracks,
+                        pageSize: 5,
+                        itemNoun: "tracks",
+                        onPageChange: { scroll(proxy, to: .tracks) }
+                    ) { tracks, _ in
+                        EditorialRows(items: tracks) { _, track in
+                            RankedTrackRow(track: track)
+                        }
                     }
+                    EditorialRule()
                 }
-                EditorialRule()
+                .band(.green)
             }
 
             if !results.listens.isEmpty {
-                SectionBandHeader(title: "Matching scrobbles", trailingLabel: "Latest \(results.listens.count)")
-                    .id(Section.listens)
-                PagedSection(
-                    items: results.listens,
-                    itemNoun: "scrobbles",
-                    onPageChange: { scroll(proxy, to: .listens) }
-                ) { listens, _ in
-                    ListenListView(listens: listens, timestampStyle: .full)
+                Group {
+                    SectionBandHeader(title: "Matching scrobbles", trailingLabel: "Latest \(results.listens.count)")
+                        .id(Section.listens)
+                    PagedSection(
+                        items: results.listens,
+                        itemNoun: "scrobbles",
+                        onPageChange: { scroll(proxy, to: .listens) }
+                    ) { listens, _ in
+                        ListenListView(listens: listens, timestampStyle: .full)
+                    }
+                    EditorialRule()
                 }
-                EditorialRule()
+                .band(.lead)
             }
         }
         .padding(.bottom, 32)

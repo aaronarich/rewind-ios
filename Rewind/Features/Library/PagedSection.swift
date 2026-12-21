@@ -142,6 +142,8 @@ struct SectionPager: View {
 struct ListenListView: View {
     let listens: [Listen]
     var timestampStyle: ListenTimestampStyle = .relative
+    /// Set where new plays turn up at the top while the list is on screen, so they can drop into place.
+    var landings: Landings? = nil
     var onTapArtwork: ((String, String, String?) -> Void)? = nil
 
     var body: some View {
@@ -150,6 +152,7 @@ struct ListenListView: View {
                 ListenRowView(listen: listen, timestampStyle: timestampStyle, onTapArtwork: onTapArtwork)
             }
             .buttonStyle(.plain)
+            .landing(listen, in: landings)
         }
     }
 }

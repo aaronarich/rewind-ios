@@ -3,6 +3,14 @@ import Foundation
 import ImageIO
 import UIKit
 
+/// One cover at one size: where it comes from, how large to decode it, and how finely to dither it.
+struct CoverRequest: Hashable, Sendable {
+    let url: String
+    let pixels: Int
+    let maxPixelSize: Int
+    var palette: DitherPalette = .colour
+}
+
 /// Two-tier in-memory (`NSCache`) + persistent disk cache for album artwork,
 /// deduplicating concurrent requests for the same cover URL.
 ///
@@ -33,14 +41,17 @@ actor ArtworkCache {
     /// Returns the decoded cover and its dithered overlay only when both are already in memory.
     /// Safe to call from a SwiftUI `body` so revisited rows render without a placeholder flash.
     nonisolated func cachedPair(
-        for urlString: String,
-        pixels: Int,
-        maxPixelSize: Int = 0
+        for request: CoverRequest
     ) -> (original: UIImage, dithered: UIImage)? {
-        guard let original = memoryCache.object(forKey: Self.imageKey(urlString, maxPixelSize)),
-              let dithered = memoryCache.object(forKey: Self.ditherKey(urlString, maxPixelSize, pixels))
+        guard let original = memoryCache.object(forKey: Self.imageKey(request.url, request.maxPixelSize)),
+              let dithered = cachedDither(for: request)
         else { return nil }
         return (original, dithered)
+    }
+
+    /// Just the dithered overlay, if it is already in memory.
+    nonisolated func cachedDither(for request: CoverRequest) -> UIImage? {
+        memoryCache.object(forKey: Self.ditherKey(request))
     }
 
     // MARK: - Async loading
@@ -86,12 +97,10 @@ actor ArtworkCache {
     }
 
     func ditheredImage(
-        for urlString: String,
-        pixels: Int,
-        maxPixelSize: Int = 0
+        for request: CoverRequest
     ) async -> (original: UIImage, dithered: UIImage?)? {
-        guard let original = await image(for: urlString, maxPixelSize: maxPixelSize) else { return nil }
-        let ditherKey = Self.ditherKey(urlString, maxPixelSize, pixels)
+        guard let original = await image(for: request.url, maxPixelSize: request.maxPixelSize) else { return nil }
+        let ditherKey = Self.ditherKey(request)
         if let cached = memoryCache.object(forKey: ditherKey) {
             return (original, cached)
         }
@@ -100,7 +109,7 @@ actor ArtworkCache {
             return (original, await existing.value)
         }
         let task = Task.detached(priority: .userInitiated) {
-            BayerDitherRenderer.dither(original, pixels: pixels)
+            BayerDitherRenderer.dither(original, pixels: request.pixels, palette: request.palette)
         }
         ditherInFlight[flightKey] = task
         let dithered = await task.value
@@ -148,8 +157,8 @@ actor ArtworkCache {
         (maxPixelSize > 0 ? "\(urlString)#max-\(maxPixelSize)" : urlString) as NSString
     }
 
-    private static func ditherKey(_ urlString: String, _ maxPixelSize: Int, _ pixels: Int) -> NSString {
-        "\(urlString)#max-\(maxPixelSize)#bayer-\(pixels)" as NSString
+    private static func ditherKey(_ request: CoverRequest) -> NSString {
+        "\(request.url)#max-\(request.maxPixelSize)#\(request.palette.rawValue)-\(request.pixels)" as NSString
     }
 
     private static func cost(of image: UIImage) -> Int {

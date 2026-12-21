@@ -1,19 +1,25 @@
 import SwiftUI
 
-/// Detailed Now Playing sheet showing live playback state, interactive Bayer dither reveal,
+/// Detailed Now Playing sheet showing live playback state, a flashlight for the Bayer dither,
 /// and source diagnostics (Spotify SDK/Web Live, Apple Music local, or Rewind Server).
 struct NowPlayingSheet: View {
     let track: NowPlayingTrack
     let onNavigate: (LibraryRoute) -> Void
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(AppContainer.self) private var container
     @State private var revealOriginal = false
+
+    private var coverHint: String {
+        if revealOriginal { return "Tap to bring the dither back" }
+        return container.whimsy.isPlayful ? "Hold and drag to rub away the dither" : "Hold to see the original"
+    }
 
     var body: some View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 0) {
-                    // Cobalt live banner matching ListeningReport.tsx
+                    // Live banner matching ListeningReport.tsx
                     HStack {
                         HStack(spacing: 8) {
                             if track.isPaused {
@@ -38,31 +44,43 @@ struct NowPlayingSheet: View {
 
                     EditorialRule()
 
-                    // Large interactive Bayer-dithered artwork
+                    // Large cover: a finger held on it is a flashlight
                     VStack(spacing: 14) {
-                        DitheredArtworkView(
-                            urlString: track.artworkURL,
-                            pixelGrid: 112,
-                            accentPlaceholder: true,
-                            allowPressReveal: !revealOriginal
-                        )
+                        CrumblingCover(track: track, request: {
+                            container.coverRequest($0, pixels: 112, isLarge: true)
+                        }) {
+                            LargeCoverView(
+                                urlString: track.artworkURL,
+                                isDithered: container.bayerDitherEnabled && !revealOriginal
+                            )
+                        }
                         .frame(maxWidth: 320)
                         .onTapGesture {
                             withAnimation(.easeOut(duration: 0.2)) {
                                 revealOriginal.toggle()
                             }
                         }
+                        .accessibilityElement(children: .ignore)
                         .accessibilityLabel("Album artwork")
                         .accessibilityHint("Double tap to toggle the dither overlay")
                         .accessibilityAddTraits(.isButton)
 
-                        Text("Hold cover to dissolve 4×4 Bayer dither")
-                            .font(RewindFont.monoSmall)
-                            .foregroundStyle(RewindColor.inkSubtle)
+                        if container.bayerDitherEnabled {
+                            Text(coverHint)
+                                .font(RewindFont.monoSmall)
+                                .foregroundStyle(RewindColor.inkSubtle)
+                        }
                     }
                     .padding(24)
 
                     EditorialRule()
+
+                    if track.durationMs ?? 0 > 0 {
+                        PlayheadView(track: track, hops: true)
+                            .padding(.horizontal, RewindMetrics.gutter)
+                            .padding(.vertical, 8)
+                        EditorialRule()
+                    }
 
                     // Metadata & Quick Drill-Down Links
                     VStack(alignment: .leading, spacing: 10) {
@@ -78,20 +96,6 @@ struct NowPlayingSheet: View {
                             Text(album)
                                 .font(RewindFont.monoMetric)
                                 .foregroundStyle(RewindColor.inkSubtle)
-                        }
-
-                        if let duration = track.durationMs {
-                            HStack {
-                                Text("TRACK LENGTH")
-                                    .font(RewindFont.monoSmall)
-                                    .foregroundStyle(RewindColor.inkMuted)
-                                Spacer()
-                                Text(RewindFormat.durationMs(duration))
-                                    .font(RewindFont.monoMetric)
-                                    .monospacedDigit()
-                                    .foregroundStyle(RewindColor.ink)
-                            }
-                            .padding(.top, 8)
                         }
 
                         // Liquid Glass action pills to jump directly into cached library reports

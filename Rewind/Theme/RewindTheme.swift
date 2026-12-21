@@ -1,16 +1,14 @@
 import SwiftUI
 import UIKit
 
-/// Exact Rewind design tokens mirrored from `resources/css/app.css`.
-/// Brand cobalt (`#2732ff`) carries white text; accent lightens in dark mode (`#7a84ff`)
-/// so text, borders, and outlines stay legible on `#0a0a0b` paper.
+/// Rewind design tokens mirrored from `resources/css/app.css`.
+///
+/// The colours are Dick Bruna's: `brand` blue fills carry white text in both themes. Text, borders, bars and
+/// pixels take the colour of the band they sit in, so read those from `\.bandPaint` (see `BandPaint`).
 enum RewindColor {
-    static let brand = Color(hex: 0x2732FF)
-
-    static let brandHover = adaptive(light: 0x1A23D9, dark: 0x3D47FF)
-    static let brandSoft = adaptive(light: 0xEEF0FF, dark: 0x171A4A)
-    static let brandTint = adaptive(light: 0xF5F7FF, dark: 0x101233)
-    static let accent = adaptive(light: 0x2732FF, dark: 0x7A84FF)
+    static let brand = Color(hex: 0x0057A8)
+    /// The theme's own accent (blue in light, yellow in dark), for chrome that belongs to no band.
+    static let accent = BandPaint.lead.accent
 
     static let paper = adaptive(light: 0xFFFFFF, dark: 0x0A0A0B)
     static let surface = adaptive(light: 0xFAFAFA, dark: 0x111113)
@@ -21,7 +19,7 @@ enum RewindColor {
     static let subtleRule = adaptive(light: 0x000000, lightAlpha: 0.15, dark: 0xE4E4E7, darkAlpha: 0.16)
     static let danger = Color(hex: 0xDC2626)
 
-    private static func adaptive(
+    static func adaptive(
         light: UInt32,
         lightAlpha: CGFloat = 1.0,
         dark: UInt32,
@@ -32,6 +30,10 @@ enum RewindColor {
             return UIColor(hex: isDark ? dark : light, alpha: isDark ? darkAlpha : lightAlpha)
         })
     }
+
+    /// Paper and ink as raw values, for effects that write pixels instead of drawing views.
+    static func paperHex(dark: Bool) -> UInt32 { dark ? 0x0A0A0B : 0xFFFFFF }
+    static func inkHex(dark: Bool) -> UInt32 { dark ? 0xF2F2F3 : 0x000000 }
 }
 
 /// Space Grotesk (UI sans) and Space Mono (metrics, dates, labels) matching `app.html`.

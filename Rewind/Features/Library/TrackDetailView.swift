@@ -20,29 +20,33 @@ struct TrackDetailView: View {
                         header(report)
 
                         YearBarChartView(years: report.years)
+                            .band(.red)
 
                         if !report.recent.isEmpty {
-                            SectionBandHeader(
-                                title: "Every play",
-                                trailingLabel: report.recent.count < report.summary.plays
-                                    ? "Latest \(report.recent.count) of \(report.summary.plays.formatted())"
-                                    : RewindFormat.plays(report.summary.plays)
-                            )
-                            .id(Self.playsAnchor)
-                            PagedSection(
-                                items: report.recent,
-                                itemNoun: "plays",
-                                onPageChange: {
-                                    withAnimation(.snappy(duration: 0.3)) {
-                                        proxy.scrollTo(Self.playsAnchor, anchor: .top)
+                            Group {
+                                SectionBandHeader(
+                                    title: "Every play",
+                                    trailingLabel: report.recent.count < report.summary.plays
+                                        ? "Latest \(report.recent.count) of \(report.summary.plays.formatted())"
+                                        : RewindFormat.plays(report.summary.plays)
+                                )
+                                .id(Self.playsAnchor)
+                                PagedSection(
+                                    items: report.recent,
+                                    itemNoun: "plays",
+                                    onPageChange: {
+                                        withAnimation(.snappy(duration: 0.3)) {
+                                            proxy.scrollTo(Self.playsAnchor, anchor: .top)
+                                        }
+                                    }
+                                ) { listens, _ in
+                                    EditorialRows(items: listens) { _, listen in
+                                        PlayRowView(listen: listen)
                                     }
                                 }
-                            ) { listens, _ in
-                                EditorialRows(items: listens) { _, listen in
-                                    PlayRowView(listen: listen)
-                                }
+                                EditorialRule()
                             }
-                            EditorialRule()
+                            .band(.green)
                         }
                     }
                     .padding(.bottom, 32)

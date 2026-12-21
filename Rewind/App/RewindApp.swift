@@ -17,6 +17,7 @@ struct RewindApp: App {
                     SetupView()
                 }
             }
+            .overlay { WhimsyOverlay(whimsy: container.whimsy) }
             .environment(container)
             .preferredColorScheme(container.appearance.colorScheme)
             .onOpenURL { url in

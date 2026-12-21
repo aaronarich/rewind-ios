@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Onboarding & server connection view styled in Rewind's editorial cobalt/paper aesthetic.
+/// Onboarding & server connection view styled in Rewind's editorial aesthetic.
 struct SetupView: View {
     @Environment(AppContainer.self) private var container
     @State private var serverURL: String = AppContainer.defaultServerURL

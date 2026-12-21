@@ -1,5 +1,7 @@
 import Foundation
 import Observation
+import SwiftUI
+import UIKit
 
 /// Central observable dependency container injected into the SwiftUI environment.
 @MainActor
@@ -15,6 +17,7 @@ final class AppContainer {
     let appleMusicScrobbler: AppleMusicScrobbler
     let spotifyTracker: SpotifyRemoteTracker
     let nowPlaying: NowPlayingCoordinator
+    let whimsy = Whimsy()
 
     var serverURLString: String {
         didSet { UserDefaults.standard.set(serverURLString, forKey: "rewind_server_url") }
@@ -49,6 +52,57 @@ final class AppContainer {
         guard !trimmed.isEmpty else { return nil }
         let normalized = trimmed.contains("://") ? trimmed : "https://\(trimmed)"
         return URL(string: normalized)
+    }
+
+    // MARK: - Covers
+
+    /// What to load for a cover, or nil when there isn't one. Thumbnails use Spotify's 300px rendition, and
+    /// everything is downsampled to what is drawn.
+    func coverRequest(_ raw: String?, pixels: Int, isLarge: Bool = false) -> CoverRequest? {
+        guard let raw, let url = Self.absoluteArtworkURL(raw, server: validServerURL) else { return nil }
+        let isThumbnail = pixels <= 64
+        return CoverRequest(
+            url: isThumbnail ? RewindFormat.spotifyThumbnailURL(url) : url,
+            pixels: pixels,
+            maxPixelSize: isThumbnail ? 300 : (isLarge ? 1280 : 640),
+            palette: whimsy.palette
+        )
+    }
+
+    /// Covers the server found itself come back as paths on it (`/storage/artwork/…`).
+    static func absoluteArtworkURL(_ raw: String, server: URL?) -> String? {
+        guard !raw.isEmpty else { return nil }
+        return raw.hasPrefix("/") ? URL(string: raw, relativeTo: server)?.absoluteString : raw
+    }
+
+    /// The finest dither of a cover already in memory, to stand in for the original while it loads.
+    func largestCachedDither(of raw: String) -> UIImage? {
+        [(112, true), (112, false), (56, false), (32, false)].lazy
+            .compactMap { self.coverRequest(raw, pixels: $0.0, isLarge: $0.1) }
+            .compactMap { self.artworkCache.cachedDither(for: $0) }
+            .first
+    }
+
+    // MARK: - Theme
+
+    /// Switches theme. When that changes what is on screen, the new paper spreads across it from `point` first.
+    func changeAppearance(to next: RewindAppearance, from point: CGPoint) {
+        whimsy.field.finishFlood()
+        // The scene's own traits follow the theme forced on it; only the screen still knows the system's.
+        let system = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.screen.traitCollection.userInterfaceStyle }
+            .first ?? .light
+        func isDark(_ appearance: RewindAppearance) -> Bool {
+            (appearance.colorScheme ?? (system == .dark ? .dark : .light)) == .dark
+        }
+        let isSpreading = whimsy.isPlayful && isDark(next) != isDark(appearance) && whimsy.field.flood(
+            from: point,
+            colour: RewindColor.paperHex(dark: isDark(next)),
+            whenCovered: { [weak self] in self?.appearance = next }
+        )
+        if !isSpreading {
+            appearance = next
+        }
     }
 
     init() {
@@ -177,6 +231,14 @@ final class AppContainer {
             _ = await appleMusicScrobbler.scanForNewPlays()
         }
         await syncEngine.sync(username: username, hasAPIToken: hasAPIToken, fullResync: fullResync)
+        // A milestone passed in the background is left for the next sync someone is there to see. The first sync can
+        // finish while the app is still launching, which counts as being there.
+        if syncEngine.status.lastError == nil,
+           let total = syncEngine.status.totalRemoteCount,
+           UIApplication.shared.applicationState != .background
+        {
+            whimsy.noteLifetimePlays(total, account: "\(username.lowercased())@\(validServerURL?.host() ?? "")")
+        }
     }
 
     func handleForegroundEntry() async {

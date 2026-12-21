@@ -46,9 +46,9 @@ struct LibraryBrowseView: View {
 
                     Group {
                         switch segment {
-                        case .artists: artistsList(proxy)
-                        case .albums: albumsGrid(proxy)
-                        case .tracks: tracksList(proxy)
+                        case .artists: artistsList(proxy).band(.red)
+                        case .albums: albumsGrid(proxy).band(.last)
+                        case .tracks: tracksList(proxy).band(.green)
                         }
                     }
                     .transition(.opacity)

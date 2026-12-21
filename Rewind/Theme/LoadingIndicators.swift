@@ -16,15 +16,18 @@ enum BayerPattern {
     }
 }
 
-/// Rewind's loading mark: a 4×4 block of cobalt pixels that switches on in Bayer threshold order
+/// Rewind's loading mark: a 4×4 block of pixels that switches on in Bayer threshold order
 /// and then drains in the same order — a dither ramp from 0% to 100% and back.
 struct DitherLoader: View {
     var size: CGFloat = 32
-    var tint: Color = RewindColor.accent
+    /// Defaults to the band's accent.
+    var tint: Color? = nil
 
+    @Environment(\.bandPaint) private var paint
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let tint = tint ?? paint.accent
         TimelineView(.animation(minimumInterval: 1.0 / 24.0, paused: reduceMotion)) { context in
             Canvas { graphics, canvasSize in
                 let cell = canvasSize.width / 4
@@ -57,7 +60,7 @@ struct DitherLoader: View {
     }
 }
 
-/// Indeterminate refresh strip: a cobalt comet whose soft tail is rendered as an ordered-dither
+/// Indeterminate refresh strip: a blue comet whose soft tail is rendered as an ordered-dither
 /// gradient, sweeping left to right. Shown under the navigation bar while a screen refreshes.
 struct DitherSweepBar: View {
     var pixel: CGFloat = 2
@@ -128,12 +131,14 @@ struct EmptyBand: View {
     var message: String? = nil
     var systemImage: String? = nil
 
+    @Environment(\.bandPaint) private var paint
+
     var body: some View {
         VStack(spacing: 8) {
             if let systemImage {
                 Image(systemName: systemImage)
                     .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(RewindColor.accent)
+                    .foregroundStyle(paint.accent)
                     .padding(.bottom, 4)
                     .accessibilityHidden(true)
             }

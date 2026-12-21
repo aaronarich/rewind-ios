@@ -22,40 +22,47 @@ struct AlbumDetailView: View {
                         header(report)
 
                         YearBarChartView(years: report.years)
+                            .band(.red)
 
                         if !report.tracks.isEmpty {
-                            SectionBandHeader(
-                                title: "Top tracks",
-                                trailingLabel: "\(report.tracks.count) \(report.tracks.count == 1 ? "track" : "tracks")"
-                            )
-                            .id(Section.tracks)
-                            PagedSection(
-                                items: report.tracks,
-                                itemNoun: "tracks",
-                                onPageChange: { scroll(proxy, to: .tracks) }
-                            ) { tracks, offset in
-                                TrackRankingListView(
-                                    artist: report.artistName,
-                                    tracks: tracks,
-                                    showAlbum: false,
-                                    rankOffset: offset,
-                                    peakPlays: report.tracks.first?.plays
+                            Group {
+                                SectionBandHeader(
+                                    title: "Top tracks",
+                                    trailingLabel: "\(report.tracks.count) \(report.tracks.count == 1 ? "track" : "tracks")"
                                 )
+                                .id(Section.tracks)
+                                PagedSection(
+                                    items: report.tracks,
+                                    itemNoun: "tracks",
+                                    onPageChange: { scroll(proxy, to: .tracks) }
+                                ) { tracks, offset in
+                                    TrackRankingListView(
+                                        artist: report.artistName,
+                                        tracks: tracks,
+                                        showAlbum: false,
+                                        rankOffset: offset,
+                                        peakPlays: report.tracks.first?.plays
+                                    )
+                                }
+                                EditorialRule()
                             }
-                            EditorialRule()
+                            .band(.green)
                         }
 
                         if !report.recent.isEmpty {
-                            SectionBandHeader(title: "Recent plays", trailingLabel: "Latest \(report.recent.count)")
-                                .id(Section.recent)
-                            PagedSection(
-                                items: report.recent,
-                                itemNoun: "plays",
-                                onPageChange: { scroll(proxy, to: .recent) }
-                            ) { listens, _ in
-                                ListenListView(listens: listens)
+                            Group {
+                                SectionBandHeader(title: "Recent plays", trailingLabel: "Latest \(report.recent.count)")
+                                    .id(Section.recent)
+                                PagedSection(
+                                    items: report.recent,
+                                    itemNoun: "plays",
+                                    onPageChange: { scroll(proxy, to: .recent) }
+                                ) { listens, _ in
+                                    ListenListView(listens: listens)
+                                }
+                                EditorialRule()
                             }
-                            EditorialRule()
+                            .band(.last)
                         }
                     }
                     .padding(.bottom, 32)

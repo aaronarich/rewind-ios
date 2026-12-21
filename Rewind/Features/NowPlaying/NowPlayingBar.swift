@@ -39,7 +39,7 @@ struct NowPlayingBar: View {
                         .foregroundStyle(RewindColor.accent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
-                        .background(RewindColor.brandSoft)
+                        .background(BandPaint.lead.soft)
                         .clipShape(Capsule())
                 }
 
