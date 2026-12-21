@@ -1,0 +1,127 @@
+import SwiftUI
+
+/// Native iOS 26/27 Liquid Glass TabView with integrated Search tab and floating
+/// Now Playing bottom accessory that collapses inline when scrolling.
+struct RootTabView: View {
+    enum TabID: Hashable {
+        case overview
+        case library
+        case history
+        case settings
+        case search
+    }
+
+    @Environment(AppContainer.self) private var container
+    @State private var selectedTab: TabID = .overview
+    @State private var overviewPath = NavigationPath()
+    @State private var libraryPath = NavigationPath()
+    @State private var historyPath = NavigationPath()
+    @State private var searchPath = NavigationPath()
+    @State private var showNowPlayingSheet = false
+
+    var body: some View {
+        TabView(selection: $selectedTab) {
+            Tab("Overview", systemImage: "waveform.path.ecg", value: TabID.overview) {
+                NavigationStack(path: $overviewPath) {
+                    OverviewView {
+                        showNowPlayingSheet = true
+                    }
+                    .navigationDestination(for: LibraryRoute.self) { route in
+                        destinationView(for: route)
+                    }
+                }
+            }
+
+            Tab("Library", systemImage: "square.grid.2x2", value: TabID.library) {
+                NavigationStack(path: $libraryPath) {
+                    LibraryBrowseView()
+                        .navigationDestination(for: LibraryRoute.self) { route in
+                            destinationView(for: route)
+                        }
+                }
+            }
+
+            Tab("History", systemImage: "clock.arrow.circlepath", value: TabID.history) {
+                NavigationStack(path: $historyPath) {
+                    HistoryView()
+                        .navigationDestination(for: LibraryRoute.self) { route in
+                            destinationView(for: route)
+                        }
+                }
+            }
+
+            Tab("Settings", systemImage: "gearshape", value: TabID.settings) {
+                NavigationStack {
+                    SettingsView()
+                }
+            }
+
+            Tab(value: TabID.search, role: .search) {
+                NavigationStack(path: $searchPath) {
+                    SearchView()
+                        .navigationDestination(for: LibraryRoute.self) { route in
+                            destinationView(for: route)
+                        }
+                }
+            }
+        }
+        .tint(RewindColor.brand)
+        .tabBarMinimizeBehavior(.onScrollDown)
+        .modifier(NowPlayingBottomAccessoryModifier(track: container.nowPlaying.activeTrack) {
+            showNowPlayingSheet = true
+        })
+        .sheet(isPresented: $showNowPlayingSheet) {
+            if let track = container.nowPlaying.activeTrack {
+                NowPlayingSheet(track: track) { route in
+                    pushRoute(route)
+                }
+                .presentationDetents([.large])
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func destinationView(for route: LibraryRoute) -> some View {
+        switch route {
+        case .artist(let name, let year):
+            ArtistDetailView(artistName: name, selectedYear: year)
+        case .album(let artist, let release):
+            AlbumDetailView(artistName: artist, releaseName: release)
+        case .track(let artist, let track):
+            TrackDetailView(artistName: artist, trackName: track)
+        }
+    }
+
+    private func pushRoute(_ route: LibraryRoute) {
+        switch selectedTab {
+        case .overview: overviewPath.append(route)
+        case .library: libraryPath.append(route)
+        case .history: historyPath.append(route)
+        case .search: searchPath.append(route)
+        case .settings:
+            selectedTab = .overview
+            overviewPath.append(route)
+        }
+    }
+}
+
+private struct NowPlayingBottomAccessoryModifier: ViewModifier {
+    let track: NowPlayingTrack?
+    let onTap: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: track != nil) {
+                if let track {
+                    NowPlayingBar(track: track, onTap: onTap)
+                }
+            }
+        } else if let track {
+            content.tabViewBottomAccessory {
+                NowPlayingBar(track: track, onTap: onTap)
+            }
+        } else {
+            content
+        }
+    }
+}

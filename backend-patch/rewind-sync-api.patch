@@ -1,0 +1,41 @@
+diff --git a/src/http/handlers/mod.rs b/src/http/handlers/mod.rs
+--- a/src/http/handlers/mod.rs
++++ b/src/http/handlers/mod.rs
+@@ -11,6 +11,7 @@ pub mod profile_visibility;
+ pub mod profiles;
+ pub mod public_api;
+ pub mod settings;
+ pub mod spotify_connections;
++pub mod sync;
+ pub mod tracks;
+ pub mod welcome;
+diff --git a/src/routes/api.rs b/src/routes/api.rs
+--- a/src/routes/api.rs
++++ b/src/routes/api.rs
+@@ -1,8 +1,10 @@
++use laravel::auth::Authenticate;
+ use laravel::http::middleware::Throttle;
+ use laravel::prelude::*;
+ use serde_json::json;
+ 
+-use crate::http::handlers::public_api;
++use crate::http::guards::ApiTokens;
++use crate::http::handlers::{public_api, sync};
+ 
+ pub fn routes(route: &mut Router) {
+     route.get("/version", async || {
+@@ -21,5 +23,14 @@ pub fn routes(route: &mut Router) {
+             route.get("/stats", public_api::stats);
+         });
+ 
++    route
++        .prefix("/sync")
++        .middleware(Authenticate::via::<ApiTokens>())
++        .middleware(Throttle::per_minute(120).bucket("mobile-sync"))
++        .group(|route| {
++            route.get("/listens", sync::listens);
++            route.delete("/listens/{listen}", sync::destroy);
++        });
++
+     route.fallback(async || laravel::abort(404));
+ }
