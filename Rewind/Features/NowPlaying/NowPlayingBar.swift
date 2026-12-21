@@ -23,7 +23,7 @@ struct NowPlayingBar: View {
 
                 VStack(alignment: .leading, spacing: 1) {
                     Text(track.trackName)
-                        .font(RewindFont.sans(13, weight: .medium))
+                        .font(RewindFont.sans(13, weight: .medium, relativeTo: .footnote))
                         .foregroundStyle(RewindColor.ink)
                         .lineLimit(1)
                     Text(track.artistName)
@@ -35,7 +35,7 @@ struct NowPlayingBar: View {
 
                 if placement != .inline {
                     Text(track.origin.badgeLabel)
-                        .font(RewindFont.mono(9, bold: true))
+                        .font(RewindFont.monoMicroBold)
                         .foregroundStyle(RewindColor.accent)
                         .padding(.horizontal, 6)
                         .padding(.vertical, 3)
@@ -56,5 +56,10 @@ struct NowPlayingBar: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(
+            "\(track.isPaused ? "Paused" : "Now playing"), \(track.trackName) by \(track.artistName)"
+        )
+        .accessibilityHint("Opens Now Playing")
     }
 }

@@ -21,74 +21,91 @@ struct ListenRowView: View {
     var onTapArtwork: ((String, String, String?) -> Void)? = nil
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: RewindMetrics.rowSpacing) {
             DitheredArtworkView(
                 urlString: listen.artworkURL,
                 pixelGrid: 32,
                 allowPressReveal: false
             )
-            .frame(width: 42, height: 42)
+            .frame(width: RewindMetrics.thumbnail, height: RewindMetrics.thumbnail)
             .onTapGesture {
                 if let url = listen.artworkURL {
                     onTapArtwork?(url, listen.releaseName ?? listen.trackName, listen.artistName)
                 }
             }
+            // The cover only intercepts taps where it opens the lightbox; otherwise the whole
+            // row (cover included) is one navigation target.
             .allowsHitTesting(onTapArtwork != nil && listen.artworkURL != nil)
 
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text(listen.trackName)
                     .font(RewindFont.bodyMedium)
                     .foregroundStyle(RewindColor.ink)
                     .lineLimit(1)
 
-                HStack(spacing: 4) {
-                    Text(listen.artistName)
-                        .font(RewindFont.caption)
-                        .foregroundStyle(RewindColor.inkMuted)
-                        .lineLimit(1)
-                    if let release = listen.releaseName, !release.isEmpty {
-                        Text("·")
-                            .font(RewindFont.caption)
-                            .foregroundStyle(RewindColor.inkSubtle)
-                        Text(release)
-                            .font(RewindFont.caption)
-                            .foregroundStyle(RewindColor.inkSubtle)
-                            .lineLimit(1)
-                    }
-                }
+                Text(subtitle)
+                    .font(RewindFont.caption)
+                    .foregroundStyle(RewindColor.inkMuted)
+                    .lineLimit(1)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
 
-            VStack(alignment: .trailing, spacing: 3) {
-                Text(timestampStyle.format(listen.playedAt))
-                    .font(RewindFont.monoSmall)
-                    .monospacedDigit()
-                    .foregroundStyle(RewindColor.inkMuted)
-                    .lineLimit(1)
-
-                Text(listen.source)
-                    .font(RewindFont.mono(9))
-                    .foregroundStyle(RewindColor.inkSubtle)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 1)
-                    .overlay(Rectangle().strokeBorder(RewindColor.subtleRule, lineWidth: 1))
-            }
+            trailingColumn
         }
-        .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .padding(.horizontal, RewindMetrics.gutter)
+        .padding(.vertical, RewindMetrics.rowPadding)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(listen.trackName) by \(listen.artistName)")
-        .accessibilityValue("\(timestampStyle.format(listen.playedAt)), \(listen.source)")
+        .accessibilityValue(
+            "\(timestampStyle.format(listen.playedAt)), \(RewindFormat.sourceLabel(listen.source).capitalized)"
+        )
+    }
+
+    private var subtitle: String {
+        if let release = listen.releaseName, !release.isEmpty {
+            return "\(listen.artistName) · \(release)"
+        }
+        return listen.artistName
+    }
+
+    /// Two short right-aligned mono lines. A full date and time on one line would eat almost half
+    /// the row, so `.full` splits them and the other styles pair the time with the source tag.
+    @ViewBuilder
+    private var trailingColumn: some View {
+        VStack(alignment: .trailing, spacing: 4) {
+            switch timestampStyle {
+            case .full:
+                Text(RewindFormat.dayOnly(listen.playedAt))
+                    .font(RewindFont.monoSmall)
+                    .foregroundStyle(RewindColor.inkMuted)
+                Text(RewindFormat.timeOnly(listen.playedAt))
+                    .font(RewindFont.monoSmall)
+                    .foregroundStyle(RewindColor.inkSubtle)
+            case .relative, .timeOnly:
+                Text(timestampStyle.format(listen.playedAt))
+                    .font(RewindFont.monoSmall)
+                    .foregroundStyle(RewindColor.inkMuted)
+                SourceTag(source: listen.source)
+            }
+        }
+        .monospacedDigit()
+        .lineLimit(1)
+        .fixedSize(horizontal: true, vertical: false)
     }
 }
 
 /// 2-column square album cover grid matching `AlbumTile.tsx` with shared 1px editorial rules
-/// and Bayer-dithered covers that dissolve on press.
+/// and Bayer-dithered covers that dissolve on press. Tiles zoom into their album page.
 struct AlbumGridView: View {
     let albums: [RankedAlbum]
     var ranked: Bool = false
     var rankOffset: Int = 0
+
+    @Environment(\.zoomNamespace) private var zoomNamespace
+    /// Unique per grid instance so the same album appearing on two screens of one navigation
+    /// stack never produces two transition sources with the same identifier.
+    @State private var gridID = UUID().uuidString
 
     private let columns = [
         GridItem(.flexible(), spacing: 1),
@@ -98,8 +115,16 @@ struct AlbumGridView: View {
     var body: some View {
         LazyVGrid(columns: columns, spacing: 1) {
             ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
-                NavigationLink(value: LibraryRoute.album(artist: album.artistName, release: album.releaseName)) {
+                let sourceID = "\(gridID)|\(album.id)"
+                NavigationLink(
+                    value: LibraryRoute.album(
+                        artist: album.artistName,
+                        release: album.releaseName,
+                        zoomSource: zoomNamespace == nil ? nil : sourceID
+                    )
+                ) {
                     AlbumTileCard(album: album, rank: ranked ? rankOffset + index + 1 : nil)
+                        .zoomSource(id: sourceID, in: zoomNamespace)
                 }
                 .buttonStyle(.plain)
                 .accessibilityElement(children: .ignore)
@@ -146,6 +171,7 @@ private struct AlbumTileCard: View {
                 if let rank {
                     Text(String(format: "%02d", rank))
                         .font(RewindFont.monoSmall)
+                        .monospacedDigit()
                         .foregroundStyle(Color.white.opacity(0.75))
                 }
                 Text(album.releaseName)
@@ -173,118 +199,143 @@ private struct AlbumTileCard: View {
 
 /// Plays per calendar year bar chart matching `YearChart` in `LibraryParts.tsx`.
 /// Preserves quiet years in between so listening gaps stay visible.
+///
+/// Up to seven years share the full width; longer histories scroll horizontally (starting at the
+/// most recent year) so every bar keeps a 44pt-wide tap target and a legible label.
 struct YearBarChartView: View {
     let years: [YearPlays]
     var selectedYear: Int? = nil
     var onSelectYear: ((Int?) -> Void)? = nil
 
+    private static let plotHeight: CGFloat = 112
+    private static let valueLabelHeight: CGFloat = 16
+    private static let fitLimit = 7
+
     var body: some View {
         if let first = years.first?.year {
             let currentYear = Calendar.current.component(.year, from: .now)
             let last = max(years.last?.year ?? currentYear, currentYear)
-            let byYear = Dictionary(uniqueKeysWithValues: years.map { ($0.year, $0.plays) })
-            let span = Array(first...last)
+            let byYear = Dictionary(years.map { ($0.year, $0.plays) }, uniquingKeysWith: +)
+            let span = Array(first...max(first, last))
             let peak = max(years.map(\.plays).max() ?? 1, 1)
+            let scrolls = span.count > Self.fitLimit
 
             VStack(spacing: 0) {
-                HStack {
-                    HStack(spacing: 6) {
-                        Text("Plays by year")
-                            .font(RewindFont.sectionTitle)
-                            .foregroundStyle(RewindColor.ink)
-                        if let selectedYear {
-                            Text(String(selectedYear))
-                                .font(RewindFont.monoMetric)
-                                .foregroundStyle(RewindColor.accent)
-                        }
+                HStack(spacing: 8) {
+                    Text("Plays by year")
+                        .font(RewindFont.sectionTitle)
+                        .foregroundStyle(RewindColor.ink)
+                        .accessibilityAddTraits(.isHeader)
+                    if let selectedYear {
+                        Text(String(selectedYear))
+                            .font(RewindFont.monoMetricBold)
+                            .foregroundStyle(RewindColor.accent)
                     }
-                    Spacer()
+                    Spacer(minLength: 8)
                     if let onSelectYear, selectedYear != nil {
-                        Button("ALL YEARS") {
+                        TagButton(title: "All years", systemImage: "xmark") {
                             onSelectYear(nil)
                         }
-                        .font(RewindFont.monoLabel)
-                        .foregroundStyle(RewindColor.accent)
-                        .padding(.horizontal, 8)
-                        .padding(.vertical, 4)
-                        .background(RewindColor.brandSoft)
-                        .overlay(Rectangle().strokeBorder(RewindColor.accent, lineWidth: 1))
-                        .padding(.vertical, 8)
-                        .contentShape(Rectangle())
-                        .padding(.vertical, -8)
                         .accessibilityLabel("Show all years")
                     } else {
                         Text(onSelectYear != nil ? "TAP A YEAR" : "PLAYS")
-                            .font(RewindFont.monoLabel)
+                            .font(RewindFont.monoSmall)
                             .foregroundStyle(RewindColor.inkMuted)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
+                .padding(.horizontal, RewindMetrics.gutter)
+                .frame(minHeight: 48)
                 EditorialRule()
 
-                HStack(alignment: .bottom, spacing: span.count > 12 ? 2 : 5) {
-                    ForEach(span, id: \.self) { year in
-                        let plays = byYear[year] ?? 0
-                        let isSelected = selectedYear == year
-                        let isDimmed = selectedYear != nil && !isSelected
-                        let ratio = Double(plays) / Double(peak)
-                        let showLabel = isSelected || span.count <= 10 || ((last - year) % 2 == 0)
-
-                        Button {
-                            guard let onSelectYear, plays > 0 else { return }
-                            onSelectYear(isSelected ? nil : year)
-                        } label: {
-                            VStack(spacing: 4) {
-                                GeometryReader { geo in
-                                    VStack(spacing: 2) {
-                                        Spacer(minLength: 0)
-                                        if plays > 0 {
-                                            Text("\(plays)")
-                                                .font(RewindFont.mono(8, bold: isSelected))
-                                                .monospacedDigit()
-                                                .foregroundStyle(
-                                                    isSelected ? RewindColor.accent : (isDimmed ? RewindColor.inkSubtle : RewindColor.ink)
-                                                )
-                                                .lineLimit(1)
-                                                .minimumScaleFactor(0.6)
-                                            Rectangle()
-                                                .fill(isDimmed ? RewindColor.inkSubtle.opacity(0.3) : RewindColor.brand)
-                                                .frame(height: max(4, (geo.size.height - 14) * ratio))
-                                        }
-                                    }
-                                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                Group {
+                    if scrolls {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(alignment: .bottom, spacing: 2) {
+                                ForEach(span, id: \.self) { year in
+                                    column(year: year, plays: byYear[year] ?? 0, peak: peak)
+                                        .frame(width: RewindMetrics.minTapTarget)
                                 }
-                                .frame(height: 112)
-                                .overlay(alignment: .bottom) {
-                                    EditorialRule()
-                                }
-
-                                Text("’\(String(format: "%02d", year % 100))")
-                                    .font(RewindFont.mono(9, bold: isSelected))
-                                    .foregroundStyle(isSelected ? RewindColor.accent : RewindColor.inkMuted)
-                                    .opacity(showLabel ? 1 : 0)
                             }
-                            .padding(.vertical, 4)
-                            .background(isSelected ? RewindColor.brandTint : Color.clear)
+                            .padding(.horizontal, RewindMetrics.gutter)
                         }
-                        .buttonStyle(.plain)
-                        .disabled(onSelectYear == nil || plays == 0)
-                        .frame(maxWidth: .infinity)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(String(year))
-                        .accessibilityValue(RewindFormat.plays(plays))
-                        .accessibilityAddTraits(isSelected ? .isSelected : [])
-                        .accessibilityHint(onSelectYear != nil && plays > 0 ? "Filters this page to \(String(year))" : "")
+                        .defaultScrollAnchor(.trailing)
+                    } else {
+                        HStack(alignment: .bottom, spacing: 6) {
+                            ForEach(span, id: \.self) { year in
+                                column(year: year, plays: byYear[year] ?? 0, peak: peak)
+                                    .frame(maxWidth: .infinity)
+                            }
+                        }
+                        .padding(.horizontal, RewindMetrics.gutter)
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 12)
-                .padding(.bottom, 12)
+                .padding(.vertical, 12)
 
                 EditorialRule()
             }
             .background(RewindColor.paper)
+        }
+    }
+
+    private func column(year: Int, plays: Int, peak: Int) -> some View {
+        let isSelected = selectedYear == year
+        let isDimmed = selectedYear != nil && !isSelected
+        let barMax = Self.plotHeight - Self.valueLabelHeight
+        let barHeight = plays > 0 ? max(4, barMax * Double(plays) / Double(peak)) : 0
+
+        let label = VStack(spacing: 4) {
+            VStack(spacing: 2) {
+                Spacer(minLength: 0)
+                if plays > 0 {
+                    Text(plays.formatted(.number.notation(.compactName)))
+                        .font(isSelected ? RewindFont.monoMicroBold : RewindFont.monoMicro)
+                        .monospacedDigit()
+                        .foregroundStyle(
+                            isSelected ? RewindColor.accent : (isDimmed ? RewindColor.inkSubtle : RewindColor.ink)
+                        )
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                    Rectangle()
+                        .fill(isDimmed ? RewindColor.inkSubtle.opacity(0.3) : RewindColor.brand)
+                        .frame(height: barHeight)
+                }
+            }
+            .frame(height: Self.plotHeight)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .bottom) {
+                EditorialRule()
+            }
+
+            Text("’\(String(format: "%02d", year % 100))")
+                .font(isSelected ? RewindFont.monoMicroBold : RewindFont.monoMicro)
+                .foregroundStyle(isSelected ? RewindColor.accent : RewindColor.inkMuted)
+                .lineLimit(1)
+        }
+        .padding(.vertical, 4)
+        .background(isSelected ? RewindColor.brandTint : Color.clear)
+        .contentShape(Rectangle())
+
+        // Only years that can actually filter the page are buttons. Read-only charts (album and
+        // track pages) and empty years stay plain so they keep full-strength colour instead of
+        // the washed-out disabled-button look.
+        return Group {
+            if let onSelectYear, plays > 0 {
+                Button {
+                    onSelectYear(isSelected ? nil : year)
+                } label: {
+                    label
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(String(year))
+                .accessibilityValue(RewindFormat.plays(plays))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .accessibilityHint("Filters this page to \(String(year))")
+            } else {
+                label
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(String(year))
+                    .accessibilityValue(RewindFormat.plays(plays))
+            }
         }
     }
 }
@@ -306,14 +357,10 @@ struct TrackRankingListView: View {
                 let rank = rankOffset + index + 1
                 NavigationLink(value: LibraryRoute.track(artist: artist, track: track.trackName)) {
                     VStack(spacing: 0) {
-                        HStack(spacing: 12) {
-                            Text(String(format: "%02d", rank))
-                                .font(RewindFont.monoSmall)
-                                .monospacedDigit()
-                                .foregroundStyle(RewindColor.inkSubtle)
-                                .frame(minWidth: 22, alignment: .leading)
+                        HStack(spacing: RewindMetrics.rowSpacing) {
+                            RankLabel(rank: rank)
 
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: 3) {
                                 Text(track.trackName)
                                     .font(RewindFont.bodyMedium)
                                     .foregroundStyle(RewindColor.ink)
@@ -334,30 +381,13 @@ struct TrackRankingListView: View {
                                     .foregroundStyle(RewindColor.inkMuted)
                             }
 
-                            Text("\(track.plays)")
-                                .font(RewindFont.monoLabelBold)
-                                .monospacedDigit()
-                                .foregroundStyle(RewindColor.accent)
-                                .frame(minWidth: 34)
-                                .padding(.horizontal, 6)
-                                .padding(.vertical, 3)
-                                .background(RewindColor.brandSoft)
-                                .overlay(Rectangle().strokeBorder(RewindColor.accent, lineWidth: 1))
+                            PlayCountBadge(plays: track.plays)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 11)
+                        .padding(.horizontal, RewindMetrics.gutter)
+                        .padding(.vertical, RewindMetrics.rowPadding)
+                        .frame(minHeight: RewindMetrics.minTapTarget)
 
-                        Rectangle()
-                            .fill(RewindColor.subtleRule)
-                            .frame(height: 2)
-                            .overlay(alignment: .leading) {
-                                Rectangle()
-                                    .fill(RewindColor.brand)
-                                    .scaleEffect(
-                                        x: min(1, Double(track.plays) / Double(peak)),
-                                        anchor: .leading
-                                    )
-                            }
+                        ProportionBar(value: track.plays, peak: peak, height: 2, track: RewindColor.subtleRule)
                     }
                     .contentShape(Rectangle())
                 }

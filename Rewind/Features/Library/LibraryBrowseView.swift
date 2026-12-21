@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Instant offline library browser across all cached Artists, Albums, and Tracks.
+/// Library browser across the server's top Artists, Albums, and Tracks, ten per page.
 struct LibraryBrowseView: View {
     enum Segment: String, CaseIterable, Identifiable {
         case artists = "Artists"
@@ -18,88 +18,49 @@ struct LibraryBrowseView: View {
     @State private var albums: [RankedAlbum] = []
     @State private var tracks: [RankedTrack] = []
     @State private var isRefreshing = false
-    @Namespace private var glassNS
+    @State private var hasLoadedOnce = false
+
+    private static let listAnchor = "library-list"
+
+    /// Demo mode and "Recent" sort read the local mirror, which has no notion of a server range.
+    private var usesLocalMirror: Bool {
+        container.isDemoMode || sort == .recent
+    }
 
     var body: some View {
-        ScrollView {
-            LazyVStack(spacing: 0) {
-                // Liquid Glass segment switcher
-                GlassEffectContainer(spacing: 8) {
-                    HStack(spacing: 6) {
-                        ForEach(Segment.allCases) { item in
-                            let selected = segment == item
-                            Button {
-                                withAnimation(.snappy(duration: 0.22)) {
-                                    segment = item
-                                }
-                            } label: {
-                                Text(item.rawValue.uppercased())
-                                    .font(RewindFont.monoLabelBold)
-                                    .foregroundStyle(selected ? Color.white : RewindColor.ink)
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 9)
-                                    .contentShape(.capsule)
-                                    .glassEffect(
-                                        selected ? .regular.tint(RewindColor.brand) : .regular,
-                                        in: .capsule
-                                    )
-                                    .glassEffectID(item.rawValue, in: glassNS)
-                            }
-                            .buttonStyle(.plain)
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(spacing: 0) {
+                    GlassSegmentedBar(
+                        options: Segment.allCases,
+                        selection: $segment,
+                        title: { $0.rawValue.uppercased() },
+                        accessibilityTitle: { $0.rawValue }
+                    )
+                    .padding(.top, 4)
+
+                    filterStrip
+
+                    EditorialRule()
+                        .id(Self.listAnchor)
+
+                    Group {
+                        switch segment {
+                        case .artists: artistsList(proxy)
+                        case .albums: albumsGrid(proxy)
+                        case .tracks: tracksList(proxy)
                         }
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 8)
+                    .transition(.opacity)
+                    .id(segment)
                 }
-
-                EditorialRule()
-
-                switch segment {
-                case .artists:
-                    artistsList
-                case .albums:
-                    albumsGrid
-                case .tracks:
-                    tracksList
-                }
+                .padding(.bottom, 32)
+                .animation(.easeOut(duration: 0.2), value: segment)
             }
-            .padding(.bottom, 32)
         }
         .background(RewindColor.paper)
         .navigationTitle("Library")
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Menu {
-                    Picker("Range", selection: $range) {
-                        ForEach(StatsRange.allCases) { r in
-                            Text(r.label).tag(r)
-                        }
-                    }
-                } label: {
-                    Text(range.label)
-                        .font(RewindFont.monoLabelBold)
-                }
-            }
-            ToolbarItem(placement: .topBarTrailing) {
-                Menu {
-                    Picker("Sort", selection: $sort) {
-                        ForEach(RewindDatabase.LibrarySort.allCases) { option in
-                            Text(option.label).tag(option)
-                        }
-                    }
-                } label: {
-                    HStack(spacing: 4) {
-                        if isRefreshing {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Image(systemName: "arrow.up.arrow.down")
-                        }
-                        Text(sort.label)
-                            .font(RewindFont.monoSmall)
-                    }
-                }
-            }
-        }
+        .refreshIndicator(isActive: isRefreshing && hasLoadedOnce)
         .refreshable {
             await reload(forceRemote: true)
         }
@@ -108,130 +69,132 @@ struct LibraryBrowseView: View {
         }
     }
 
-    private var artistsList: some View {
-        let maxPlays = max(artists.first?.plays ?? 1, 1)
-        return LazyVStack(spacing: 0) {
-            if artists.isEmpty {
-                emptyState
-            } else {
-                ForEach(Array(artists.enumerated()), id: \.element.id) { index, artist in
-                    NavigationLink(value: LibraryRoute.artist(name: artist.artistName)) {
-                        HStack(spacing: 12) {
-                            Text(String(format: "%02d", index + 1))
-                                .font(RewindFont.monoSmall)
-                                .foregroundStyle(RewindColor.inkSubtle)
-                                .frame(width: 26, alignment: .leading)
+    // MARK: - Filters
 
-                            DitheredArtworkView(urlString: artist.artworkURL, pixelGrid: 32, allowPressReveal: false)
-                                .frame(width: 40, height: 40)
-
-                            VStack(alignment: .leading, spacing: 5) {
-                                HStack {
-                                    Text(artist.artistName)
-                                        .font(RewindFont.bodyMedium)
-                                        .foregroundStyle(RewindColor.ink)
-                                        .lineLimit(1)
-                                    Spacer()
-                                    Text(RewindFormat.plays(artist.plays))
-                                        .font(RewindFont.monoSmall)
-                                        .monospacedDigit()
-                                        .foregroundStyle(RewindColor.inkMuted)
-                                }
-                                GeometryReader { geo in
-                                    ZStack(alignment: .leading) {
-                                        Rectangle().fill(RewindColor.brandSoft)
-                                        Rectangle()
-                                            .fill(RewindColor.brand)
-                                            .frame(width: max(6, geo.size.width * (Double(artist.plays) / Double(maxPlays))))
-                                    }
-                                }
-                                .frame(height: 4)
-                            }
+    /// Range and sort as full-size Liquid Glass menu pills, replacing the two small text-only
+    /// toolbar items that were easy to miss and hard to hit.
+    private var filterStrip: some View {
+        GlassEffectContainer(spacing: 8) {
+            HStack(spacing: 8) {
+                Menu {
+                    Picker("Range", selection: $range) {
+                        ForEach(StatsRange.allCases) { option in
+                            Text(option.spokenLabel).tag(option)
                         }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
                     }
-                    .buttonStyle(.plain)
-                    EditorialRule(subtle: true)
+                } label: {
+                    GlassPillLabel(
+                        title: usesLocalMirror ? "CACHED" : range.spokenLabel.uppercased(),
+                        showsChevron: true
+                    )
+                }
+                .disabled(usesLocalMirror)
+                .opacity(usesLocalMirror ? 0.45 : 1)
+                .accessibilityLabel("Time range")
+                .accessibilityValue(usesLocalMirror ? "Cached scrobbles" : range.spokenLabel)
+
+                Menu {
+                    Picker("Sort", selection: $sort) {
+                        ForEach(RewindDatabase.LibrarySort.allCases) { option in
+                            Text(option.label).tag(option)
+                        }
+                    }
+                } label: {
+                    GlassPillLabel(
+                        title: sort.label.uppercased(),
+                        systemImage: "arrow.up.arrow.down",
+                        showsChevron: true
+                    )
+                }
+                .accessibilityLabel("Sort order")
+                .accessibilityValue(sort.label)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, RewindMetrics.gutter)
+            .padding(.bottom, 6)
+        }
+    }
+
+    // MARK: - Lists
+
+    private func pageKey(_ name: String) -> String {
+        "\(name)-\(range.rawValue)-\(sort.rawValue)"
+    }
+
+    private func scrollToTop(_ proxy: ScrollViewProxy) {
+        withAnimation(.snappy(duration: 0.3)) {
+            proxy.scrollTo(Self.listAnchor, anchor: .top)
+        }
+    }
+
+    @ViewBuilder
+    private func artistsList(_ proxy: ScrollViewProxy) -> some View {
+        if artists.isEmpty {
+            emptyState
+        } else {
+            let peak = sort == .plays ? artists.first?.plays : artists.map(\.plays).max()
+            PagedSection(items: artists, itemNoun: "artists", onPageChange: { scrollToTop(proxy) }) { page, offset in
+                EditorialRows(items: page) { index, artist in
+                    RankedArtistRow(
+                        artist: artist,
+                        rank: sort == .plays ? offset + index + 1 : nil,
+                        peakPlays: peak
+                    )
                 }
             }
+            .id(pageKey("artists"))
+            EditorialRule()
         }
     }
 
-    private var albumsGrid: some View {
-        Group {
-            if albums.isEmpty {
-                emptyState
-            } else {
-                AlbumGridView(albums: albums, ranked: sort == .plays)
+    @ViewBuilder
+    private func albumsGrid(_ proxy: ScrollViewProxy) -> some View {
+        if albums.isEmpty {
+            emptyState
+        } else {
+            PagedSection(items: albums, itemNoun: "albums", onPageChange: { scrollToTop(proxy) }) { page, offset in
+                AlbumGridView(albums: page, ranked: sort == .plays, rankOffset: offset)
             }
+            .id(pageKey("albums"))
+            EditorialRule()
         }
     }
 
-    private var tracksList: some View {
-        LazyVStack(spacing: 0) {
-            if tracks.isEmpty {
-                emptyState
-            } else {
-                ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                    NavigationLink(value: LibraryRoute.track(artist: track.artistName, track: track.trackName)) {
-                        HStack(spacing: 12) {
-                            Text(String(format: "%02d", index + 1))
-                                .font(RewindFont.monoSmall)
-                                .foregroundStyle(RewindColor.inkSubtle)
-                                .frame(width: 26, alignment: .leading)
-
-                            DitheredArtworkView(urlString: track.artworkURL, pixelGrid: 32, allowPressReveal: false)
-                                .frame(width: 40, height: 40)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(track.trackName)
-                                    .font(RewindFont.bodyMedium)
-                                    .foregroundStyle(RewindColor.ink)
-                                    .lineLimit(1)
-                                Text(track.artistName)
-                                    .font(RewindFont.caption)
-                                    .foregroundStyle(RewindColor.inkMuted)
-                                    .lineLimit(1)
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-
-                            Text("\(track.plays)")
-                                .font(RewindFont.monoLabelBold)
-                                .monospacedDigit()
-                                .foregroundStyle(RewindColor.accent)
-                                .padding(.horizontal, 8)
-                                .padding(.vertical, 3)
-                                .background(RewindColor.brandSoft)
-                                .overlay(Rectangle().strokeBorder(RewindColor.accent, lineWidth: 1))
-                        }
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    EditorialRule(subtle: true)
+    @ViewBuilder
+    private func tracksList(_ proxy: ScrollViewProxy) -> some View {
+        if tracks.isEmpty {
+            emptyState
+        } else {
+            PagedSection(items: tracks, itemNoun: "tracks", onPageChange: { scrollToTop(proxy) }) { page, offset in
+                EditorialRows(items: page) { index, track in
+                    RankedTrackRow(track: track, rank: sort == .plays ? offset + index + 1 : nil)
                 }
             }
+            .id(pageKey("tracks"))
+            EditorialRule()
         }
     }
 
+    @ViewBuilder
     private var emptyState: some View {
-        VStack(spacing: 8) {
-            Text("No library items cached yet.")
-                .font(RewindFont.bodyMedium)
-                .foregroundStyle(RewindColor.ink)
-            Text("Sync your Rewind server from Overview or Settings.")
-                .font(RewindFont.caption)
-                .foregroundStyle(RewindColor.inkMuted)
+        if hasLoadedOnce {
+            EmptyBand(
+                title: "Nothing cached yet",
+                message: "Sync your Rewind server from Overview or Settings.",
+                systemImage: "square.grid.2x2"
+            )
+        } else {
+            LoadingBand(label: "Loading library")
         }
-        .padding(40)
-        .frame(maxWidth: .infinity)
     }
+
+    // MARK: - Loading
 
     private func reload(forceRemote: Bool) async {
-        if container.isDemoMode || sort == .recent {
+        defer { hasLoadedOnce = true }
+
+        if usesLocalMirror {
             do {
                 switch segment {
                 case .artists:
@@ -245,18 +208,20 @@ struct LibraryBrowseView: View {
             return
         }
 
+        let depth = OverviewView.chartDepth
         // 1. Show cached unified top-50 server charts immediately.
-        if let cached = await container.syncEngine.cachedStats(range: range, limit: 50) {
+        if let cached = await container.syncEngine.cachedStats(range: range, limit: depth) {
             applyStats(cached)
+            hasLoadedOnce = true
         } else {
             // Fallback to local SQLite until first remote response arrives.
-            if let localArtists = try? await container.database.browseArtists(sort: sort, limit: 50), artists.isEmpty {
+            if let localArtists = try? await container.database.browseArtists(sort: sort, limit: depth), artists.isEmpty {
                 artists = localArtists
             }
-            if let localAlbums = try? await container.database.browseAlbums(sort: sort, limit: 50), albums.isEmpty {
+            if let localAlbums = try? await container.database.browseAlbums(sort: sort, limit: depth), albums.isEmpty {
                 albums = localAlbums
             }
-            if let localTracks = try? await container.database.browseTracks(sort: sort, limit: 50), tracks.isEmpty {
+            if let localTracks = try? await container.database.browseTracks(sort: sort, limit: depth), tracks.isEmpty {
                 tracks = localTracks
             }
         }
@@ -265,7 +230,12 @@ struct LibraryBrowseView: View {
         // Keep existing cached server charts intact if refresh fails or is cancelled.
         isRefreshing = true
         defer { isRefreshing = false }
-        if let remote = await container.syncEngine.refreshStats(username: container.username, range: range, limit: 50, force: forceRemote) {
+        if let remote = await container.syncEngine.refreshStats(
+            username: container.username,
+            range: range,
+            limit: depth,
+            force: forceRemote
+        ) {
             applyStats(remote)
         }
     }

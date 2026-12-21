@@ -45,16 +45,56 @@ enum RewindFont {
         return Font.custom(name, size: size, relativeTo: textStyle)
     }
 
+    // MARK: Type scale — every screen draws from these tokens; avoid ad-hoc sizes at call sites.
+
+    /// 28pt — screen-level names (artist, album, track, onboarding headline).
     static let displayTitle = sans(28, weight: .medium, relativeTo: .title)
-    static let sectionTitle = sans(16, weight: .medium, relativeTo: .headline)
+    /// 32pt — headline numbers in the 2×2 Overview grid.
     static let metricValue = sans(32, weight: .regular, relativeTo: .largeTitle)
-    static let body = sans(14, weight: .regular, relativeTo: .body)
-    static let bodyMedium = sans(14, weight: .medium, relativeTo: .body)
-    static let caption = sans(12, weight: .regular, relativeTo: .caption)
-    static let monoLabel = mono(11, bold: false, relativeTo: .caption2)
-    static let monoLabelBold = mono(11, bold: true, relativeTo: .caption2)
-    static let monoMetric = mono(12, bold: false, relativeTo: .caption)
-    static let monoSmall = mono(10, bold: false, relativeTo: .caption2)
+    /// 22pt — numbers in the single-row `MetricStrip` on drill-downs.
+    static let metricCompact = sans(22, weight: .regular, relativeTo: .title2)
+    /// 17pt — section band titles and prominent secondary names.
+    static let sectionTitle = sans(17, weight: .medium, relativeTo: .headline)
+    /// 15pt — row titles and paragraph copy.
+    static let body = sans(15, weight: .regular, relativeTo: .body)
+    static let bodyMedium = sans(15, weight: .medium, relativeTo: .body)
+    /// 13pt — row subtitles and helper copy.
+    static let caption = sans(13, weight: .regular, relativeTo: .footnote)
+
+    /// 13pt mono — wordmark, inline metrics, text fields.
+    static let monoMetric = mono(13, bold: false, relativeTo: .footnote)
+    static let monoMetricBold = mono(13, bold: true, relativeTo: .footnote)
+    /// 12pt mono — uppercase labels, pills, badges, buttons.
+    static let monoLabel = mono(12, bold: false, relativeTo: .caption)
+    static let monoLabelBold = mono(12, bold: true, relativeTo: .caption)
+    /// 11pt mono — timestamps, ranks, secondary labels.
+    static let monoSmall = mono(11, bold: false, relativeTo: .caption2)
+    static let monoSmallBold = mono(11, bold: true, relativeTo: .caption2)
+    /// 10pt mono — the floor. Only for dense chart ticks and tags; never for anything tappable.
+    static let monoMicro = mono(10, bold: false, relativeTo: .caption2)
+    static let monoMicroBold = mono(10, bold: true, relativeTo: .caption2)
+}
+
+/// Shared layout constants so rows, thumbnails, and controls line up across every screen.
+enum RewindMetrics {
+    /// Horizontal page gutter.
+    static let gutter: CGFloat = 16
+    /// Vertical padding inside list rows.
+    static let rowPadding: CGFloat = 12
+    /// Spacing between a row's leading, content, and trailing columns.
+    static let rowSpacing: CGFloat = 12
+    /// Square artwork thumbnail in list rows.
+    static let thumbnail: CGFloat = 44
+    /// Square artwork in Artist / Album / Track headers.
+    static let heroArtwork: CGFloat = 84
+    /// Apple HIG minimum hit target. Every tappable control must reach this in both axes.
+    static let minTapTarget: CGFloat = 44
+    /// Visible height of Liquid Glass pills (their hit area still extends to `minTapTarget`).
+    static let pillHeight: CGFloat = 40
+    /// Visible height of squared editorial tag buttons (hit area extends to `minTapTarget`).
+    static let tagHeight: CGFloat = 30
+    /// Column width reserved for `01`-style rank labels.
+    static let rankWidth: CGFloat = 26
 }
 
 enum RewindAppearance: String, CaseIterable, Identifiable {
@@ -139,6 +179,16 @@ enum RewindFormat {
 
     static func timeOnly(_ date: Date) -> String {
         date.formatted(.dateTime.hour().minute())
+    }
+
+    /// Short uppercase label for a listen's source (`apple_music` → `APPLE MUSIC`).
+    static func sourceLabel(_ source: String) -> String {
+        source.replacingOccurrences(of: "_", with: " ").uppercased()
+    }
+
+    /// Date and time on separate lines for dense rows (`Dec 21, 2026` / `10:40 AM`).
+    static func dayOnly(_ date: Date) -> String {
+        date.formatted(.dateTime.day().month(.abbreviated).year())
     }
 
     /// Rewrites Spotify 640px cover URLs to 300px thumbnails matching `TrackArtwork.tsx`.

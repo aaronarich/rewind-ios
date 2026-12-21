@@ -10,17 +10,23 @@ struct ArtistDetailView: View {
     @State private var isRefreshing = false
     @State private var lightboxItem: LightboxItem?
 
+    private enum Section: Hashable {
+        case tracks, albums, recent
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
                 if let report {
                     let pageKey = report.selectedYear.map(String.init) ?? "all"
+                    // The lists still show the previous year until the newly selected one arrives.
+                    let isSwitchingYear = report.selectedYear != selectedYear && isRefreshing
                     LazyVStack(spacing: 0) {
                         header(report)
 
                         YearBarChartView(
                             years: report.years,
-                            selectedYear: report.selectedYear,
+                            selectedYear: selectedYear,
                             onSelectYear: { nextYear in
                                 withAnimation(.snappy(duration: 0.2)) {
                                     selectedYear = nextYear
@@ -28,83 +34,78 @@ struct ArtistDetailView: View {
                             }
                         )
 
-                        if !report.tracks.isEmpty {
-                            SectionBandHeader(
-                                title: report.selectedYear.map { "Top tracks in \($0)" } ?? "Top tracks",
-                                trailingLabel: countLabel(report.tracks.count, "track")
-                            )
-                            .id(Section.tracks)
-                            PagedSection(
-                                items: report.tracks,
-                                itemNoun: "tracks",
-                                onPageChange: { scroll(proxy, to: .tracks) }
-                            ) { tracks, offset in
-                                TrackRankingListView(
-                                    artist: report.artistName,
-                                    tracks: tracks,
-                                    showAlbum: true,
-                                    rankOffset: offset,
-                                    peakPlays: report.tracks.first?.plays
+                        Group {
+                            if !report.tracks.isEmpty {
+                                SectionBandHeader(
+                                    title: report.selectedYear.map { "Top tracks in \($0)" } ?? "Top tracks",
+                                    trailingLabel: countLabel(report.tracks.count, "track")
                                 )
-                            }
-                            .id("tracks-\(pageKey)")
-                            EditorialRule()
-                        }
-
-                        if !report.albums.isEmpty {
-                            SectionBandHeader(
-                                title: report.selectedYear.map { "Top albums in \($0)" } ?? "Top albums",
-                                trailingLabel: countLabel(report.albums.count, "album")
-                            )
-                            .id(Section.albums)
-                            PagedSection(
-                                items: report.albums,
-                                itemNoun: "albums",
-                                onPageChange: { scroll(proxy, to: .albums) }
-                            ) { albums, offset in
-                                AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
-                            }
-                            .id("albums-\(pageKey)")
-                            EditorialRule()
-                        }
-
-                        if !report.recent.isEmpty {
-                            SectionBandHeader(
-                                title: report.selectedYear.map { "Recent plays in \($0)" } ?? "Recent plays",
-                                trailingLabel: "Latest \(report.recent.count)"
-                            )
-                            .id(Section.recent)
-                            PagedSection(
-                                items: report.recent,
-                                itemNoun: "plays",
-                                onPageChange: { scroll(proxy, to: .recent) }
-                            ) { listens, _ in
-                                ListenListView(listens: listens) { url, title, subtitle in
-                                    lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                                .id(Section.tracks)
+                                PagedSection(
+                                    items: report.tracks,
+                                    itemNoun: "tracks",
+                                    onPageChange: { scroll(proxy, to: .tracks) }
+                                ) { tracks, offset in
+                                    TrackRankingListView(
+                                        artist: report.artistName,
+                                        tracks: tracks,
+                                        showAlbum: true,
+                                        rankOffset: offset,
+                                        peakPlays: report.tracks.first?.plays
+                                    )
                                 }
+                                .id("tracks-\(pageKey)")
+                                EditorialRule()
                             }
-                            .id("recent-\(pageKey)")
-                            EditorialRule()
+
+                            if !report.albums.isEmpty {
+                                SectionBandHeader(
+                                    title: report.selectedYear.map { "Top albums in \($0)" } ?? "Top albums",
+                                    trailingLabel: countLabel(report.albums.count, "album")
+                                )
+                                .id(Section.albums)
+                                PagedSection(
+                                    items: report.albums,
+                                    itemNoun: "albums",
+                                    onPageChange: { scroll(proxy, to: .albums) }
+                                ) { albums, offset in
+                                    AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+                                }
+                                .id("albums-\(pageKey)")
+                                EditorialRule()
+                            }
+
+                            if !report.recent.isEmpty {
+                                SectionBandHeader(
+                                    title: report.selectedYear.map { "Recent plays in \($0)" } ?? "Recent plays",
+                                    trailingLabel: "Latest \(report.recent.count)"
+                                )
+                                .id(Section.recent)
+                                PagedSection(
+                                    items: report.recent,
+                                    itemNoun: "plays",
+                                    onPageChange: { scroll(proxy, to: .recent) }
+                                ) { listens, _ in
+                                    ListenListView(listens: listens) { url, title, subtitle in
+                                        lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                                    }
+                                }
+                                .id("recent-\(pageKey)")
+                                EditorialRule()
+                            }
                         }
+                        .opacity(isSwitchingYear ? 0.35 : 1)
+                        .animation(.easeOut(duration: 0.2), value: isSwitchingYear)
                     }
                     .padding(.bottom, 32)
+                    .transition(.opacity)
                 } else {
-                    ProgressView()
-                        .padding(48)
-                        .frame(maxWidth: .infinity)
+                    LoadingBand(label: "Loading artist")
+                        .transition(.opacity)
                 }
             }
         }
-        .background(RewindColor.paper)
-        .navigationTitle(report?.artistName ?? artistName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if isRefreshing {
-                    ProgressView().controlSize(.small)
-                }
-            }
-        }
+        .detailScreen(title: report?.artistName ?? artistName, isRefreshing: isRefreshing, hasContent: report != nil)
         .refreshable {
             await loadReport(forceRemote: true)
         }
@@ -116,12 +117,8 @@ struct ArtistDetailView: View {
         }
     }
 
-    private enum Section: Hashable {
-        case tracks, albums, recent
-    }
-
     private func scroll(_ proxy: ScrollViewProxy, to section: Section) {
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.snappy(duration: 0.3)) {
             proxy.scrollTo(section, anchor: .top)
         }
     }
@@ -163,31 +160,21 @@ struct ArtistDetailView: View {
     private func header(_ report: ArtistReport) -> some View {
         let heroArt = report.albums.first?.artworkURL ?? report.summary.artworkURL
         return VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                if let heroArt {
-                    DitheredArtworkView(urlString: heroArt, pixelGrid: 56)
-                        .frame(width: 76, height: 76)
-                        .onTapGesture {
-                            lightboxItem = LightboxItem(url: heroArt, title: report.artistName, subtitle: nil)
-                        }
+            DetailHeader(
+                eyebrow: report.selectedYear.map { "Artist · \($0)" } ?? "Artist",
+                title: report.artistName,
+                artworkURL: heroArt,
+                onTapArtwork: heroArt.map { url in
+                    { lightboxItem = LightboxItem(url: url, title: report.artistName, subtitle: nil) }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(report.selectedYear.map { "ARTIST · \($0)" } ?? "ARTIST")
-                        .font(RewindFont.monoLabel)
-                        .foregroundStyle(RewindColor.accent)
-                    Text(report.artistName)
-                        .font(RewindFont.displayTitle)
-                        .foregroundStyle(RewindColor.ink)
-                        .lineLimit(2)
-                    Text("First played \(RewindFormat.shortDate(report.summary.firstPlayedAt)) · last \(RewindFormat.shortDate(report.summary.lastPlayedAt))")
-                        .font(RewindFont.monoSmall)
-                        .foregroundStyle(RewindColor.inkMuted)
-                }
+            ) {
+                DetailMetaText(
+                    text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))"
+                )
+                DetailMetaText(
+                    text: "Last played \(RewindFormat.shortDate(report.summary.lastPlayedAt))"
+                )
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
-
-            EditorialRule()
 
             MetricStrip(items: [
                 .init(label: "Plays", value: report.summary.plays.formatted()),

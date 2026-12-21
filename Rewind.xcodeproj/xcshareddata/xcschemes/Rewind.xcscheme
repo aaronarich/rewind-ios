@@ -54,7 +54,7 @@
          runnableDebuggingMode = "0">
          <BuildableReference
             BuildableIdentifier = "primary"
-            BlueprintIdentifier = "AA00001000000000000001"
+            BlueprintIdentifier = "AA0000100000000000000001"
             BuildableName = "Rewind.app"
             BlueprintName = "Rewind"
             ReferencedContainer = "container:Rewind.xcodeproj">

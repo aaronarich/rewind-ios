@@ -19,33 +19,34 @@ struct SettingsView: View {
             Section {
                 LabeledContent("Instance") {
                     Text(container.isDemoMode ? "Demo Library" : container.serverURLString)
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(RewindColor.inkMuted)
                 }
                 LabeledContent("Username") {
                     Text("@\(container.username)")
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(RewindColor.accent)
                 }
                 LabeledContent("API Token") {
                     Text(container.hasAPIToken ? "Stored in Keychain" : "Not set")
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(container.hasAPIToken ? RewindColor.accent : RewindColor.inkMuted)
                 }
                 LabeledContent("Cached Scrobbles") {
                     Text(container.syncEngine.status.syncedCount.formatted())
-                        .font(RewindFont.monoMetric)
+                        .font(RewindFont.monoLabel)
                         .monospacedDigit()
+                        .foregroundStyle(RewindColor.inkMuted)
                 }
                 LabeledContent("Cached Pages") {
                     Text("\(container.syncEngine.cachedReportCount) reports")
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .monospacedDigit()
                         .foregroundStyle(RewindColor.inkMuted)
                 }
                 LabeledContent("Sync Mode") {
                     Text(container.syncEngine.status.usesSyncEndpoint ? "Incremental Cursor (/api/sync)" : "Public API (/recent)")
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(RewindColor.inkMuted)
                 }
                 if let lastSync = container.syncEngine.status.lastSyncedAt {
@@ -61,8 +62,16 @@ struct SettingsView: View {
                         .foregroundStyle(RewindColor.danger)
                 }
 
-                Button("Sync Now") {
+                Button {
                     Task { await container.syncNow(fullResync: false) }
+                } label: {
+                    HStack {
+                        Text(container.syncEngine.status.isSyncing ? "Syncing…" : "Sync Now")
+                        Spacer()
+                        if container.syncEngine.status.isSyncing {
+                            DitherLoader(size: 18)
+                        }
+                    }
                 }
                 .disabled(container.syncEngine.status.isSyncing || container.isDemoMode)
 
@@ -86,7 +95,7 @@ struct SettingsView: View {
 
                 LabeledContent("Permission") {
                     Text(apple.authState.rawValue)
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(apple.authState == .authorized ? RewindColor.accent : RewindColor.inkMuted)
                 }
 
@@ -98,7 +107,7 @@ struct SettingsView: View {
 
                 LabeledContent("Pending Queue") {
                     Text("\(container.syncEngine.pendingCount) queued")
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .monospacedDigit()
                 }
 
@@ -132,20 +141,20 @@ struct SettingsView: View {
 
                 LabeledContent("Transport") {
                     Text(spotify.hasNativeSDKLinked ? "SpotifyiOS App Remote SDK" : "Foreground Web API (PKCE)")
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(RewindColor.inkMuted)
                 }
 
                 LabeledContent("Status") {
                     Text(spotify.statusMessage)
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
                         .foregroundStyle(spotify.isConnected ? RewindColor.accent : RewindColor.inkMuted)
                 }
 
                 TextField("Spotify Client ID", text: $spotify.clientID)
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
-                    .font(RewindFont.monoSmall)
+                    .font(RewindFont.monoMetric)
 
                 Button(spotify.hasAccessToken ? "Reconnect Spotify" : "Authorize Spotify") {
                     spotify.authorizeAndConnect()
@@ -184,7 +193,9 @@ struct SettingsView: View {
 
                 LabeledContent("Artwork Disk Cache") {
                     Text(ByteCountFormatter.string(fromByteCount: cacheSizeBytes, countStyle: .file))
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoLabel)
+                        .monospacedDigit()
+                        .foregroundStyle(RewindColor.inkMuted)
                 }
 
                 Button("Clear Artwork Cache") {
@@ -205,6 +216,8 @@ struct SettingsView: View {
                 }
             }
         }
+        .font(RewindFont.body)
+        .tint(RewindColor.accent)
         .navigationTitle("Settings")
         .task {
             cacheSizeBytes = await container.artworkCache.diskSizeBytes()

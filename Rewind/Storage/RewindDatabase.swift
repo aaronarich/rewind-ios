@@ -844,7 +844,7 @@ actor RewindDatabase {
             WHERE listens_fts MATCH ?
             GROUP BY l.artist_name COLLATE NOCASE
             ORDER BY (lower(l.artist_name) LIKE ?) DESC, plays DESC
-            LIMIT 8
+            LIMIT 24
             """,
             bindings: [.text(ftsQuery), .text("%\(trimmed.lowercased())%")]
         ) { RankedArtist(artistName: $0.string(0), plays: $0.int(1), artworkURL: $0.optionalString(2)) }
@@ -857,7 +857,7 @@ actor RewindDatabase {
             WHERE listens_fts MATCH ? AND l.release_name IS NOT NULL AND l.release_name != ''
             GROUP BY l.artist_name COLLATE NOCASE, l.release_name COLLATE NOCASE
             ORDER BY (lower(l.release_name) LIKE ?) DESC, plays DESC
-            LIMIT 8
+            LIMIT 24
             """,
             bindings: [.text(ftsQuery), .text("%\(trimmed.lowercased())%")]
         ) { RankedAlbum(artistName: $0.string(0), releaseName: $0.string(1), artworkURL: $0.optionalString(2), plays: $0.int(3)) }
@@ -870,7 +870,7 @@ actor RewindDatabase {
             WHERE listens_fts MATCH ?
             GROUP BY l.artist_name COLLATE NOCASE, l.track_name COLLATE NOCASE
             ORDER BY (lower(l.track_name) LIKE ?) DESC, plays DESC
-            LIMIT 12
+            LIMIT 30
             """,
             bindings: [.text(ftsQuery), .text("%\(trimmed.lowercased())%")]
         ) { RankedTrack(artistName: $0.string(0), trackName: $0.string(1), releaseName: $0.optionalString(2), artworkURL: $0.optionalString(3), durationMs: $0.optionalInt64(4), plays: $0.int(5)) }
@@ -883,7 +883,7 @@ actor RewindDatabase {
             JOIN listens_fts ON listens_fts.rowid = l.local_id
             WHERE listens_fts MATCH ?
             ORDER BY l.played_at DESC, l.local_id DESC
-            LIMIT 25
+            LIMIT 50
             """,
             bindings: [.text(ftsQuery)]
         ) { Self.mapListen($0) }

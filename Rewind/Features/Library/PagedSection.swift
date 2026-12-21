@@ -32,7 +32,10 @@ struct PageWindow: Equatable, Sendable {
 }
 
 /// Shows `pageSize` items at a time with an editorial Prev / Next pager underneath.
-/// The pager only appears when there is more than one page, so short lists stay untouched.
+///
+/// The full list is already in memory (the server response is cached whole in SQLite), so paging
+/// is instant and works offline. The pager only appears when there is more than one page.
+/// Pages slide in from the side they come from; with Reduce Motion they cross-fade instead.
 struct PagedSection<Item, Content: View>: View {
     let items: [Item]
     var pageSize: Int = 10
@@ -43,22 +46,42 @@ struct PagedSection<Item, Content: View>: View {
     @ViewBuilder let content: (_ pageItems: [Item], _ offset: Int) -> Content
 
     @State private var page = 0
+    @State private var incomingEdge: Edge = .trailing
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let window = PageWindow(total: items.count, pageSize: pageSize, requestedPage: page)
         VStack(spacing: 0) {
-            content(Array(items[window.range]), window.range.lowerBound)
+            // ZStack so the outgoing and incoming pages overlap during the slide instead of stacking.
+            ZStack(alignment: .top) {
+                content(Array(items[window.range]), window.range.lowerBound)
+                    .id(window.page)
+                    .transition(reduceMotion ? .opacity : .push(from: incomingEdge))
+            }
+            .clipped()
+
             if window.pageCount > 1 {
                 SectionPager(window: window, itemNoun: itemNoun) { step in
-                    let next = PageWindow(total: items.count, pageSize: pageSize, requestedPage: window.page + step)
-                    guard next.page != window.page else { return }
-                    page = next.page
-                    onPageChange?()
-                    AccessibilityNotification.Announcement("Showing \(itemNoun) \(next.spokenLabel)").post()
+                    go(to: window.page + step, from: window)
                 }
             }
         }
         .sensoryFeedback(.selection, trigger: window.page)
+    }
+
+    private func go(to requested: Int, from window: PageWindow) {
+        let next = PageWindow(total: items.count, pageSize: pageSize, requestedPage: requested)
+        guard next.page != window.page else { return }
+        // The outgoing page captured its transition on the previous render, so the direction has
+        // to be committed one pass before the page flips or it would exit the wrong way.
+        incomingEdge = next.page > window.page ? .trailing : .leading
+        Task { @MainActor in
+            withAnimation(.snappy(duration: 0.3)) {
+                page = next.page
+            }
+            onPageChange?()
+            AccessibilityNotification.Announcement("Showing \(itemNoun) \(next.spokenLabel)").post()
+        }
     }
 }
 
@@ -72,15 +95,21 @@ struct SectionPager: View {
         VStack(spacing: 0) {
             EditorialRule(subtle: true)
             HStack(spacing: 8) {
-                stepButton(title: "← Prev", step: -1, enabled: window.hasPrevious, label: "Previous \(itemNoun)")
+                TagButton(title: "Prev", systemImage: "arrow.left", isEnabled: window.hasPrevious) {
+                    onStep(-1)
+                }
+                .accessibilityLabel("Previous \(itemNoun)")
+
                 Spacer(minLength: 4)
+
                 VStack(spacing: 2) {
                     Text(window.label.uppercased())
                         .font(RewindFont.monoLabelBold)
                         .monospacedDigit()
                         .foregroundStyle(RewindColor.ink)
+                        .contentTransition(.numericText())
                     Text("PAGE \(window.page + 1) / \(window.pageCount)")
-                        .font(RewindFont.mono(9))
+                        .font(RewindFont.monoMicro)
                         .monospacedDigit()
                         .foregroundStyle(RewindColor.inkSubtle)
                 }
@@ -89,59 +118,38 @@ struct SectionPager: View {
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(itemNoun.capitalized) \(window.spokenLabel)")
                 .accessibilityValue("Page \(window.page + 1) of \(window.pageCount)")
+
                 Spacer(minLength: 4)
-                stepButton(title: "Next →", step: 1, enabled: window.hasNext, label: "Next \(itemNoun)")
+
+                TagButton(
+                    title: "Next",
+                    systemImage: "arrow.right",
+                    iconEdge: .trailing,
+                    isEnabled: window.hasNext
+                ) {
+                    onStep(1)
+                }
+                .accessibilityLabel("Next \(itemNoun)")
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 4)
+            .padding(.horizontal, RewindMetrics.gutter)
+            .frame(height: 52)
         }
         .background(RewindColor.surface)
     }
-
-    private func stepButton(title: String, step: Int, enabled: Bool, label: String) -> some View {
-        Button {
-            onStep(step)
-        } label: {
-            Text(title.uppercased())
-                .font(RewindFont.monoLabelBold)
-                .foregroundStyle(enabled ? RewindColor.accent : RewindColor.inkSubtle)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 7)
-                .background(enabled ? RewindColor.brandSoft : Color.clear)
-                .overlay(
-                    Rectangle().strokeBorder(enabled ? RewindColor.accent : RewindColor.subtleRule, lineWidth: 1)
-                )
-                .frame(minWidth: 76, minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!enabled)
-        .accessibilityLabel(label)
-    }
 }
 
-/// Recent-scrobble rows shared by the Artist, Album, and Track drill-downs.
+/// Recent-scrobble rows shared by Overview and the Artist / Album drill-downs.
 struct ListenListView: View {
     let listens: [Listen]
     var timestampStyle: ListenTimestampStyle = .relative
-    var linksToTrack: Bool = true
     var onTapArtwork: ((String, String, String?) -> Void)? = nil
 
     var body: some View {
-        VStack(spacing: 0) {
-            ForEach(Array(listens.enumerated()), id: \.element.id) { index, listen in
-                if linksToTrack {
-                    NavigationLink(value: LibraryRoute.track(artist: listen.artistName, track: listen.trackName)) {
-                        ListenRowView(listen: listen, timestampStyle: timestampStyle, onTapArtwork: onTapArtwork)
-                    }
-                    .buttonStyle(.plain)
-                } else {
-                    ListenRowView(listen: listen, timestampStyle: timestampStyle, onTapArtwork: onTapArtwork)
-                }
-                if index < listens.count - 1 {
-                    EditorialRule(subtle: true)
-                }
+        EditorialRows(items: listens) { _, listen in
+            NavigationLink(value: LibraryRoute.track(artist: listen.artistName, track: listen.trackName)) {
+                ListenRowView(listen: listen, timestampStyle: timestampStyle, onTapArtwork: onTapArtwork)
             }
+            .buttonStyle(.plain)
         }
     }
 }

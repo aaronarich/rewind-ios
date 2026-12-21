@@ -19,6 +19,12 @@ struct RootTabView: View {
     @State private var searchPath = NavigationPath()
     @State private var showNowPlayingSheet = false
 
+    // One namespace per tab so an album tile visible in two tabs never produces two zoom sources.
+    @Namespace private var overviewZoom
+    @Namespace private var libraryZoom
+    @Namespace private var historyZoom
+    @Namespace private var searchZoom
+
     var body: some View {
         TabView(selection: $selectedTab) {
             Tab("Overview", systemImage: "waveform.path.ecg", value: TabID.overview) {
@@ -27,27 +33,30 @@ struct RootTabView: View {
                         showNowPlayingSheet = true
                     }
                     .navigationDestination(for: LibraryRoute.self) { route in
-                        destinationView(for: route)
+                        destinationView(for: route, zoom: overviewZoom)
                     }
                 }
+                .environment(\.zoomNamespace, overviewZoom)
             }
 
             Tab("Library", systemImage: "square.grid.2x2", value: TabID.library) {
                 NavigationStack(path: $libraryPath) {
                     LibraryBrowseView()
                         .navigationDestination(for: LibraryRoute.self) { route in
-                            destinationView(for: route)
+                            destinationView(for: route, zoom: libraryZoom)
                         }
                 }
+                .environment(\.zoomNamespace, libraryZoom)
             }
 
             Tab("History", systemImage: "clock.arrow.circlepath", value: TabID.history) {
                 NavigationStack(path: $historyPath) {
                     HistoryView()
                         .navigationDestination(for: LibraryRoute.self) { route in
-                            destinationView(for: route)
+                            destinationView(for: route, zoom: historyZoom)
                         }
                 }
+                .environment(\.zoomNamespace, historyZoom)
             }
 
             Tab("Settings", systemImage: "gearshape", value: TabID.settings) {
@@ -60,8 +69,9 @@ struct RootTabView: View {
                 NavigationStack(path: $searchPath) {
                     SearchView()
                         .navigationDestination(for: LibraryRoute.self) { route in
-                            destinationView(for: route)
+                            destinationView(for: route, zoom: searchZoom)
                         }
+                        .environment(\.zoomNamespace, searchZoom)
                 }
             }
         }
@@ -81,12 +91,14 @@ struct RootTabView: View {
     }
 
     @ViewBuilder
-    private func destinationView(for route: LibraryRoute) -> some View {
+    private func destinationView(for route: LibraryRoute, zoom: Namespace.ID) -> some View {
         switch route {
         case .artist(let name, let year):
             ArtistDetailView(artistName: name, selectedYear: year)
-        case .album(let artist, let release):
+        case .album(let artist, let release, let zoomSource):
+            // Album tiles expand into their page; every other entry point uses the standard push.
             AlbumDetailView(artistName: artist, releaseName: release)
+                .zoomDestination(id: zoomSource, in: zoom)
         case .track(let artist, let track):
             TrackDetailView(artistName: artist, trackName: track)
         }

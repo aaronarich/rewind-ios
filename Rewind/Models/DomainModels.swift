@@ -19,6 +19,17 @@ enum StatsRange: String, CaseIterable, Identifiable, Codable, Sendable {
         }
     }
 
+    /// Long form for menus and VoiceOver.
+    var spokenLabel: String {
+        switch self {
+        case .days7: "Last 7 days"
+        case .days30: "Last 30 days"
+        case .days90: "Last 90 days"
+        case .days365: "Last 365 days"
+        case .all: "All time"
+        }
+    }
+
     func sinceTimestamp(now: Date = .now) -> Int64? {
         let days: Double? = switch self {
         case .days7: 7
@@ -321,6 +332,8 @@ struct SyncStatus: Sendable, Equatable {
 /// Typed navigation destinations used across tabs for instant artist/album/track drill-downs.
 enum LibraryRoute: Hashable, Sendable {
     case artist(name: String, year: Int? = nil)
-    case album(artist: String, release: String)
+    /// `zoomSource` is set only when pushed from an album tile, so the detail page can zoom
+    /// out of that exact cover; every other entry point keeps the standard push.
+    case album(artist: String, release: String, zoomSource: String? = nil)
     case track(artist: String, track: String)
 }

@@ -1,39 +1,98 @@
 # Rewind for iOS
 
-Native SwiftUI companion app for [Rewind](https://github.com/aaronarich/rewind) (`rewind.aarich.dev`), designed with iOS 26/27 **Liquid Glass** navigation chrome, Rewind's exact **Space Grotesk** / **Space Mono** typography, cobalt & editorial paper palette, and Rewind's signature **4×4 Bayer color dither** artwork renderer.
+A native SwiftUI companion app for [Rewind](https://github.com/aaronarich/rewind), a self-hosted music listening history and scrobbler. It mirrors your Rewind library onto the phone, browses it offline, and scrobbles Apple Music plays back to your server.
 
-## Key Features
+The app follows the Rewind web design: Space Grotesk and Space Mono type, a cobalt-on-paper palette, 1px editorial rules, and the 4×4 Bayer colour dither on artwork. Navigation chrome uses iOS 26 Liquid Glass.
 
-- **Offline-First Local SQLite Mirror + FTS5 Search:**
-  - Mirrors your Rewind listening history into an on-device SQLite WAL database with `COLLATE NOCASE` covering indexes matching `aaronarich/rewind` and an FTS5 full-text index.
-  - Sub-millisecond browsing across Overview (`7D / 30D / 90D / 365D / ALL`), Library (Artists / Albums / Tracks), History (Year / Month / Day + `← Earlier` / `Later →` stepping), Artist / Album / Track drill-downs with interactive Plays-by-Year charts, and dedicated Liquid Glass Search.
-  - Works out of the box against unpatched Rewind instances via `GET /api/users/{username}/recent`, and automatically upgrades to 1,000-row cursor mirroring (`GET /api/sync/listens`) when the optional patch in `backend-patch/` is applied.
-- **Exact Rewind Website Aesthetic + Liquid Glass:**
-  - Bundled OFL **Space Grotesk** (variable weight) & **Space Mono** fonts.
-  - Exact light (`#ffffff` / `#000000` / `#2732ff`) and dark (`#0a0a0b` / `#f2f2f3` / `#7a84ff` accent) color tokens from `resources/css/app.css`.
-  - Native CoreGraphics 4×4 Bayer renderer (`Rewind/Theme/BayerDitherRenderer.swift`) replicating `DitheredImage.tsx`'s exact 4×4 Bayer matrix (4 shades/channel, pixelated `.interpolation(.none)` overlay cached in `ArtworkCache`), smoothly dissolving to crisp full-color artwork on press or lightbox open.
-  - Native iOS 26/27 Liquid Glass `TabView` (`.tabBarMinimizeBehavior(.onScrollDown)`, integrated `.search` tab, floating `.tabViewBottomAccessory` Now Playing bar, and `GlassEffectContainer` morphing filter pills).
-- **Native On-Device Apple Music Scrobbler:**
-  - Combines **`MPMediaLibrary` `playCount` / `lastPlayedDate` snapshot diffing** (with a safe first-run baseline so historical plays are never re-scrobbled) with **MusicKit `MusicRecentlyPlayedRequest<Track>`** (to catch non-library catalog streams).
-  - Persists detected plays to an offline SQLite queue (`pending_scrobbles`) and flushes them in batches to Rewind's existing ListenBrainz-compatible **`POST /1/submit-listens`** endpoint (authenticated with your Rewind API token in Keychain).
-  - Supports periodic background sync via `BGAppRefreshTask` (`dev.aarich.rewind.sync`).
-- **Foreground-Only Spotify Live Now Playing:**
-  - Keeps Spotify scrobbling on Rewind's reliable server-side poller (since iOS suspends third-party apps in the background), while providing instant foreground Now Playing via native **`SpotifyiOS` App Remote SDK** (`#if canImport(SpotifyiOS)`) or built-in **Spotify OAuth PKCE** (`rewind-ios://spotify-callback`).
+## Features
 
-## Building in Xcode
+**Browse**
 
-1. Open `Rewind.xcodeproj` in Xcode (requires iOS 26+ SDK / Xcode 26+).
-2. Select the `Rewind` scheme and run on an iOS Simulator or physical device.
-3. On first launch, either enter your Rewind server URL (`https://rewind.aarich.dev`), username, and optional API token (generated in Rewind → Settings → API Tokens), or tap **Explore Demo Library** to try the app immediately.
+- **Overview** — scrobbles, artists, tracks, and listening time for `7D / 30D / 90D / 365D / ALL`, with top artists, tracks, albums, and recent plays.
+- **Library** — artists, albums, and tracks, filterable by range and sortable by plays, name, or recency.
+- **History** — every scrobble, filterable by year, month, and day with earlier/later stepping, plus text filtering.
+- **Artist, album, and track pages** — totals, a plays-by-year chart (tap a year on an artist page to filter it), top tracks, albums, and every play.
+- **Search** — instant offline search across artists, albums, tracks, and scrobbles using SQLite FTS5.
 
-### Optional: Linking Native Spotify App Remote SDK
+**Sync and tracking**
 
-The project compiles with zero external dependencies out of the box (using built-in Spotify PKCE Web API while foregrounded). To enable native IPC via Spotify's iOS SDK:
+- Mirrors listening history into an on-device SQLite database. Works against a stock Rewind server and switches to faster cursor sync when the optional [backend patch](backend-patch/README.md) is installed.
+- Scrobbles Apple Music plays on-device (media library play-count diffing plus MusicKit recently-played) and submits them to Rewind's ListenBrainz-compatible endpoint. Plays are queued offline and flushed in the background.
+- Shows live Spotify Now Playing while the app is in the foreground. Spotify scrobbling itself stays on Rewind's server-side poller, because iOS suspends background apps.
 
-1. Download `SpotifyiOS.xcframework` from the [Spotify iOS SDK](https://github.com/spotify/ios-sdk) releases and add it to the `Rewind` target's **Frameworks, Libraries, and Embedded Content**.
-2. Register `rewind-ios://spotify-callback` as a Redirect URI in your Spotify Developer Dashboard app.
-3. Enter your Spotify Client ID in **Rewind iOS → Settings → Spotify Foreground Live Now Playing**.
+**Interface**
 
-### Optional: Enabling Fast Incremental Cursor Sync on Your Server
+- Long lists are paged ten at a time. Reports are downloaded and cached whole, then paged on the device, so moving between pages is instant and works offline.
+- Every control has at least a 44pt touch target, supports Dynamic Type, and is labelled for VoiceOver. Motion respects Reduce Motion.
+- Loading states use a dither motif that matches the artwork: a 4×4 block that fills in Bayer order, and a dithered sweep bar for background refreshes.
+- Album tiles zoom into their album page; paged sections slide in the direction you are paging.
 
-See [`backend-patch/README.md`](backend-patch/README.md) for the minimal two-endpoint patch for `aaronarich/rewind`.
+## Requirements
+
+- Xcode 26 or later
+- iOS 26.0 or later
+- No package dependencies (the app links the system `libsqlite3`)
+
+## Getting started
+
+1. Open `Rewind.xcodeproj` in Xcode.
+2. Select the `Rewind` scheme and run it on a simulator or device.
+3. On first launch, enter your Rewind server URL, username, and an optional API token (Rewind → Settings → API Tokens). Or tap **Explore Demo Library** to try the app with sample data and no server.
+
+An API token is only needed for scrobbling Apple Music plays and deleting scrobbles. Browsing uses Rewind's public endpoints.
+
+## Tests
+
+Unit tests (Swift Testing) cover the SQLite mirror, sync engine, Apple Music diffing, formatting, and pagination:
+
+```bash
+xcodebuild test \
+  -project Rewind.xcodeproj \
+  -scheme Rewind \
+  -destination "platform=iOS Simulator,name=iPhone 15 Pro" \
+  CODE_SIGNING_ALLOWED=NO
+```
+
+UI tests drive the Demo Library end to end. They check that the glass controls respond to taps, that every paged section pages, that the year filter, menus, search, and album transition work, and they run the system accessibility audit for undersized hit regions:
+
+```bash
+xcodebuild test \
+  -project Rewind.xcodeproj \
+  -scheme RewindUITests \
+  -destination "platform=iOS Simulator,name=iPhone 15 Pro"
+```
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `Rewind/App/` | App entry point, dependency container, tab shell |
+| `Rewind/Theme/` | Colours, type scale, layout metrics, shared controls, loading indicators, dither renderer |
+| `Rewind/Models/` | Domain models and API response types |
+| `Rewind/Storage/` | SQLite wrapper and mirror, Keychain, artwork cache |
+| `Rewind/Networking/` | HTTP client and sync engine |
+| `Rewind/Tracking/` | Apple Music scrobbler, Spotify Now Playing |
+| `Rewind/Features/` | Screens, grouped by feature |
+| `RewindTests/` | Unit tests |
+| `RewindUITests/` | UI tests |
+| `backend-patch/` | Optional server patch for cursor sync and authenticated delete |
+
+[`AGENTS.md`](AGENTS.md) documents the design system rules, data and caching invariants, and device build commands for contributors and coding agents.
+
+## Optional setup
+
+### Native Spotify App Remote
+
+Out of the box the app uses Spotify's Web API with PKCE for foreground Now Playing. To use Spotify's native SDK instead:
+
+1. Download `SpotifyiOS.xcframework` from the [Spotify iOS SDK](https://github.com/spotify/ios-sdk) releases and add it to the `Rewind` target under **Frameworks, Libraries, and Embedded Content**.
+2. Register `rewind-ios://spotify-callback` as a redirect URI for your app in the Spotify Developer Dashboard.
+3. Enter your Spotify Client ID in the app under **Settings → Spotify**.
+
+### Faster sync on your server
+
+[`backend-patch/README.md`](backend-patch/README.md) describes a two-endpoint patch for Rewind that adds cursor-based sync and authenticated scrobble deletion.
+
+## Licences
+
+Space Grotesk and Space Mono are bundled under the SIL Open Font License.

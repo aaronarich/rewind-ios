@@ -10,6 +10,8 @@ struct TrackDetailView: View {
     @State private var isRefreshing = false
     @State private var lightboxItem: LightboxItem?
 
+    private static let playsAnchor = "plays"
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -22,41 +24,36 @@ struct TrackDetailView: View {
                         if !report.recent.isEmpty {
                             SectionBandHeader(
                                 title: "Every play",
-                                trailingLabel: "Latest \(report.recent.count) of \(report.summary.plays.formatted())"
+                                trailingLabel: report.recent.count < report.summary.plays
+                                    ? "Latest \(report.recent.count) of \(report.summary.plays.formatted())"
+                                    : RewindFormat.plays(report.summary.plays)
                             )
-                            .id("plays")
+                            .id(Self.playsAnchor)
                             PagedSection(
                                 items: report.recent,
                                 itemNoun: "plays",
                                 onPageChange: {
-                                    withAnimation(.snappy(duration: 0.25)) {
-                                        proxy.scrollTo("plays", anchor: .top)
+                                    withAnimation(.snappy(duration: 0.3)) {
+                                        proxy.scrollTo(Self.playsAnchor, anchor: .top)
                                     }
                                 }
                             ) { listens, _ in
-                                ListenListView(listens: listens, timestampStyle: .full, linksToTrack: false)
+                                EditorialRows(items: listens) { _, listen in
+                                    PlayRowView(listen: listen)
+                                }
                             }
                             EditorialRule()
                         }
                     }
                     .padding(.bottom, 32)
+                    .transition(.opacity)
                 } else {
-                    ProgressView()
-                        .padding(48)
-                        .frame(maxWidth: .infinity)
+                    LoadingBand(label: "Loading track")
+                        .transition(.opacity)
                 }
             }
         }
-        .background(RewindColor.paper)
-        .navigationTitle(report?.trackName ?? trackName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if isRefreshing {
-                    ProgressView().controlSize(.small)
-                }
-            }
-        }
+        .detailScreen(title: report?.trackName ?? trackName, isRefreshing: isRefreshing, hasContent: report != nil)
         .refreshable {
             await loadReport(forceRemote: true)
         }
@@ -96,48 +93,40 @@ struct TrackDetailView: View {
 
     private func header(_ report: TrackReport) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                if let art = report.summary.artworkURL {
-                    DitheredArtworkView(urlString: art, pixelGrid: 56)
-                        .frame(width: 80, height: 80)
-                        .onTapGesture {
-                            lightboxItem = LightboxItem(
-                                url: art,
-                                title: report.trackName,
-                                subtitle: report.artistName
-                            )
-                        }
+            DetailHeader(
+                eyebrow: "Track",
+                title: report.trackName,
+                artworkURL: report.summary.artworkURL,
+                onTapArtwork: report.summary.artworkURL.map { url in
+                    { lightboxItem = LightboxItem(url: url, title: report.trackName, subtitle: report.artistName) }
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("TRACK")
-                        .font(RewindFont.monoLabel)
-                        .foregroundStyle(RewindColor.accent)
-                    Text(report.trackName)
-                        .font(RewindFont.displayTitle)
-                        .foregroundStyle(RewindColor.ink)
-                        .lineLimit(2)
-                    NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
-                        Text("by \(report.artistName) →")
-                            .font(RewindFont.bodyMedium)
-                            .foregroundStyle(RewindColor.accent)
-                    }
-                    if let firstAlbum = report.albums.first {
-                        NavigationLink(value: LibraryRoute.album(artist: report.artistName, release: firstAlbum.releaseName)) {
-                            Text("on \(firstAlbum.releaseName)")
-                                .font(RewindFont.caption)
-                                .foregroundStyle(RewindColor.inkMuted)
-                                .lineLimit(1)
-                        }
-                    }
-                    Text("First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))")
-                        .font(RewindFont.monoSmall)
-                        .foregroundStyle(RewindColor.inkMuted)
+            ) {
+                NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
+                    InlineLinkLabel(text: "by \(report.artistName) →")
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+                .buttonStyle(.plain)
+                .accessibilityLabel("Artist, \(report.artistName)")
+                .padding(.vertical, 2)
 
-            EditorialRule()
+                if let firstAlbum = report.albums.first {
+                    NavigationLink(
+                        value: LibraryRoute.album(artist: report.artistName, release: firstAlbum.releaseName)
+                    ) {
+                        InlineLinkLabel(
+                            text: "on \(firstAlbum.releaseName) →",
+                            font: RewindFont.caption,
+                            color: RewindColor.inkMuted
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Album, \(firstAlbum.releaseName)")
+                    .padding(.vertical, 4)
+                }
+
+                DetailMetaText(
+                    text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))"
+                )
+            }
 
             MetricStrip(items: [
                 .init(label: "Plays", value: report.summary.plays.formatted()),

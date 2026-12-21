@@ -10,6 +10,10 @@ struct AlbumDetailView: View {
     @State private var isRefreshing = false
     @State private var lightboxItem: LightboxItem?
 
+    private enum Section: Hashable {
+        case tracks, recent
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             ScrollView {
@@ -55,23 +59,14 @@ struct AlbumDetailView: View {
                         }
                     }
                     .padding(.bottom, 32)
+                    .transition(.opacity)
                 } else {
-                    ProgressView()
-                        .padding(48)
-                        .frame(maxWidth: .infinity)
+                    LoadingBand(label: "Loading album")
+                        .transition(.opacity)
                 }
             }
         }
-        .background(RewindColor.paper)
-        .navigationTitle(report?.releaseName ?? releaseName)
-        .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItem(placement: .topBarTrailing) {
-                if isRefreshing {
-                    ProgressView().controlSize(.small)
-                }
-            }
-        }
+        .detailScreen(title: report?.releaseName ?? releaseName, isRefreshing: isRefreshing, hasContent: report != nil)
         .refreshable {
             await loadReport(forceRemote: true)
         }
@@ -83,12 +78,8 @@ struct AlbumDetailView: View {
         }
     }
 
-    private enum Section: Hashable {
-        case tracks, recent
-    }
-
     private func scroll(_ proxy: ScrollViewProxy, to section: Section) {
-        withAnimation(.snappy(duration: 0.25)) {
+        withAnimation(.snappy(duration: 0.3)) {
             proxy.scrollTo(section, anchor: .top)
         }
     }
@@ -121,40 +112,31 @@ struct AlbumDetailView: View {
 
     private func header(_ report: AlbumReport) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 14) {
-                if let art = report.summary.artworkURL {
-                    DitheredArtworkView(urlString: art, pixelGrid: 56)
-                        .frame(width: 84, height: 84)
-                        .onTapGesture {
-                            lightboxItem = LightboxItem(
-                                url: art,
-                                title: report.releaseName,
-                                subtitle: "\(report.artistName) · \(RewindFormat.plays(report.summary.plays))"
-                            )
-                        }
-                }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("ALBUM")
-                        .font(RewindFont.monoLabel)
-                        .foregroundStyle(RewindColor.accent)
-                    Text(report.releaseName)
-                        .font(RewindFont.displayTitle)
-                        .foregroundStyle(RewindColor.ink)
-                        .lineLimit(2)
-                    NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
-                        Text("by \(report.artistName) →")
-                            .font(RewindFont.bodyMedium)
-                            .foregroundStyle(RewindColor.accent)
+            DetailHeader(
+                eyebrow: "Album",
+                title: report.releaseName,
+                artworkURL: report.summary.artworkURL,
+                onTapArtwork: report.summary.artworkURL.map { url in
+                    {
+                        lightboxItem = LightboxItem(
+                            url: url,
+                            title: report.releaseName,
+                            subtitle: "\(report.artistName) · \(RewindFormat.plays(report.summary.plays))"
+                        )
                     }
-                    Text("First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))")
-                        .font(RewindFont.monoSmall)
-                        .foregroundStyle(RewindColor.inkMuted)
                 }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(16)
+            ) {
+                NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
+                    InlineLinkLabel(text: "by \(report.artistName) →")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Artist, \(report.artistName)")
+                .padding(.vertical, 2)
 
-            EditorialRule()
+                DetailMetaText(
+                    text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))"
+                )
+            }
 
             MetricStrip(items: [
                 .init(label: "Plays", value: report.summary.plays.formatted()),

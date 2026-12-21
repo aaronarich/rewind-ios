@@ -12,6 +12,7 @@ struct HistoryView: View {
     @State private var lightboxItem: LightboxItem?
     @State private var isLoadingMore = false
     @State private var growOnNextReload = 0
+    @State private var hasLoadedOnce = false
 
     private let pageSize = 50
     private let monthNames = Calendar.current.monthSymbols
@@ -19,23 +20,27 @@ struct HistoryView: View {
     var body: some View {
         VStack(spacing: 0) {
             // Summary strip
-            HStack {
-                Text(summaryText)
+            HStack(spacing: 12) {
+                Text(summaryText.uppercased())
                     .font(RewindFont.monoSmall)
                     .foregroundStyle(RewindColor.accent)
                     .lineLimit(1)
-                Spacer()
-                if period != nil || !searchText.isEmpty {
-                    Button("RESET") {
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.numericText())
+                    .animation(.snappy(duration: 0.3), value: totalCount)
+                Spacer(minLength: 8)
+                if isFiltered {
+                    TagButton(title: "Reset", systemImage: "xmark") {
                         searchText = ""
-                        period = nil
+                        withAnimation(.snappy(duration: 0.22)) {
+                            period = nil
+                        }
                     }
-                    .font(RewindFont.monoLabelBold)
-                    .foregroundStyle(RewindColor.ink)
+                    .accessibilityLabel("Reset filters")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
+            .padding(.horizontal, RewindMetrics.gutter)
+            .frame(height: 44)
             .background(RewindColor.paper)
 
             EditorialRule()
@@ -46,19 +51,18 @@ struct HistoryView: View {
             EditorialRule()
 
             if listens.isEmpty {
-                ContentUnavailableView {
-                    Label(
-                        period != nil || !searchText.isEmpty ? "No matching scrobbles" : "No scrobbles yet",
-                        systemImage: "clock.arrow.circlepath"
-                    )
-                    .font(RewindFont.sectionTitle)
-                } description: {
-                    Text(
-                        period != nil || !searchText.isEmpty
-                            ? "Try adjusting your search or date filter."
-                            : "Sync your Rewind library to browse your archive offline."
-                    )
-                    .font(RewindFont.caption)
+                Group {
+                    if !hasLoadedOnce {
+                        LoadingBand(label: "Loading history")
+                    } else {
+                        EmptyBand(
+                            title: isFiltered ? "No matching scrobbles" : "No scrobbles yet",
+                            message: isFiltered
+                                ? "Try adjusting your search or date filter."
+                                : "Sync your Rewind library to browse your archive offline.",
+                            systemImage: "clock.arrow.circlepath"
+                        )
+                    }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .background(RewindColor.paper)
@@ -72,14 +76,18 @@ struct HistoryView: View {
                             ) { url, title, subtitle in
                                 lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
                             }
+                            // The row's own gutter would double up with the disclosure chevron's inset.
+                            .padding(.trailing, -RewindMetrics.gutter)
                         }
-                        .listRowInsets(EdgeInsets())
+                        .listRowInsets(EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: RewindMetrics.gutter))
                         .listRowBackground(RewindColor.paper)
                         .listRowSeparatorTint(RewindColor.subtleRule)
                         .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                             Button(role: .destructive) {
                                 // Drop the row immediately and keep the scroll position.
-                                listens.removeAll { $0.id == listen.id }
+                                withAnimation {
+                                    listens.removeAll { $0.id == listen.id }
+                                }
                                 totalCount = max(totalCount - 1, 0)
                                 Task {
                                     await container.deleteListen(listen)
@@ -93,29 +101,29 @@ struct HistoryView: View {
                             if listen.id == listens.last?.id {
                                 if listens.count < totalCount {
                                     Task { await loadMore() }
-                                } else if !container.isDemoMode && searchText.isEmpty && period == nil && container.syncEngine.hasMoreRemoteHistory {
+                                } else if canLoadFromServer {
                                     Task { await loadMoreFromServer() }
                                 }
                             }
                         }
                     }
 
-                    if !container.isDemoMode && searchText.isEmpty && period == nil && container.syncEngine.hasMoreRemoteHistory {
+                    if isLoadingMore || canLoadFromServer {
                         HStack {
                             Spacer()
                             if isLoadingMore {
-                                ProgressView().controlSize(.small)
+                                DitherLoader(size: 24)
                             } else {
-                                Button("Load older scrobbles") {
+                                TagButton(title: "Load older scrobbles", systemImage: "arrow.down") {
                                     Task { await loadMoreFromServer() }
                                 }
-                                .font(RewindFont.monoLabelBold)
-                                .foregroundStyle(RewindColor.accent)
                             }
                             Spacer()
                         }
-                        .padding(.vertical, 12)
+                        .frame(height: 60)
+                        .listRowInsets(EdgeInsets())
                         .listRowBackground(RewindColor.paper)
+                        .listRowSeparator(.hidden)
                     }
                 }
                 .listStyle(.plain)
@@ -148,6 +156,14 @@ struct HistoryView: View {
         }
     }
 
+    private var isFiltered: Bool {
+        period != nil || !searchText.isEmpty
+    }
+
+    private var canLoadFromServer: Bool {
+        !container.isDemoMode && !isFiltered && container.syncEngine.hasMoreRemoteHistory
+    }
+
     private var summaryText: String {
         var parts = [RewindFormat.scrobbles(totalCount)]
         if let period {
@@ -176,11 +192,14 @@ struct HistoryView: View {
                             }
                         }
                     } label: {
-                        filterPillLabel(
-                            title: period.map { String($0.year) } ?? "Year",
-                            active: period != nil
+                        GlassPillLabel(
+                            title: period.map { String($0.year) } ?? "YEAR",
+                            showsChevron: true,
+                            isActive: period != nil
                         )
                     }
+                    .accessibilityLabel("Year")
+                    .accessibilityValue(period.map { String($0.year) } ?? "All years")
 
                     // Month picker
                     Menu {
@@ -196,13 +215,16 @@ struct HistoryView: View {
                             }
                         }
                     } label: {
-                        filterPillLabel(
-                            title: period?.month.map { monthNames[$0 - 1] } ?? "Month",
-                            active: period?.month != nil
+                        GlassPillLabel(
+                            title: period?.month.map { monthNames[$0 - 1].uppercased() } ?? "MONTH",
+                            showsChevron: true,
+                            isActive: period?.month != nil
                         )
                     }
                     .disabled(period == nil)
                     .opacity(period == nil ? 0.45 : 1)
+                    .accessibilityLabel("Month")
+                    .accessibilityValue(period?.month.map { monthNames[$0 - 1] } ?? "All months")
 
                     // Day picker
                     if let p = period, let month = p.month {
@@ -217,11 +239,14 @@ struct HistoryView: View {
                                 }
                             }
                         } label: {
-                            filterPillLabel(
-                                title: p.day.map { "Day \($0)" } ?? "Day",
-                                active: p.day != nil
+                            GlassPillLabel(
+                                title: p.day.map { "DAY \($0)" } ?? "DAY",
+                                showsChevron: true,
+                                isActive: p.day != nil
                             )
                         }
+                        .accessibilityLabel("Day")
+                        .accessibilityValue(p.day.map(String.init) ?? "All days")
                     }
 
                     // Step controls when a period is active
@@ -229,44 +254,26 @@ struct HistoryView: View {
                         Button {
                             period = p.shifted(by: -1)
                         } label: {
-                            Text("← Earlier")
-                                .font(RewindFont.monoLabel)
+                            GlassPillLabel(systemImage: "chevron.left")
                         }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Earlier")
 
                         Button {
                             period = p.shifted(by: 1)
                         } label: {
-                            Text("Later →")
-                                .font(RewindFont.monoLabel)
+                            GlassPillLabel(systemImage: "chevron.right")
                         }
-                        .buttonStyle(.glass)
-                        .controlSize(.small)
+                        .buttonStyle(.plain)
+                        .accessibilityLabel("Later")
                     }
                 }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 8)
+                .padding(.horizontal, RewindMetrics.gutter)
+                .padding(.vertical, 6)
             }
         }
         .background(RewindColor.paper)
-    }
-
-    private func filterPillLabel(title: String, active: Bool) -> some View {
-        HStack(spacing: 4) {
-            Text(title)
-                .font(RewindFont.monoLabelBold)
-            Image(systemName: "chevron.down")
-                .font(.system(size: 9, weight: .bold))
-        }
-        .foregroundStyle(active ? Color.white : RewindColor.ink)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 7)
-        .contentShape(.capsule)
-        .glassEffect(
-            active ? .regular.tint(RewindColor.brand) : .regular,
-            in: .capsule
-        )
+        .sensoryFeedback(.selection, trigger: period)
     }
 
     private func reloadYears() async {
@@ -290,6 +297,7 @@ struct HistoryView: View {
             listens = page.listens
             totalCount = page.total
         } catch {}
+        hasLoadedOnce = true
     }
 
     private func loadMore() async {

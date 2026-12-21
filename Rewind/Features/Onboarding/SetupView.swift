@@ -17,7 +17,7 @@ struct SetupView: View {
                     BrandMark(size: .lg)
                     VStack(alignment: .leading, spacing: 2) {
                         Text("REWIND")
-                            .font(RewindFont.mono(16, bold: true))
+                            .font(RewindFont.mono(16, bold: true, relativeTo: .headline))
                             .tracking(1.6)
                             .foregroundStyle(RewindColor.ink)
                         Text("Native iOS Companion")
@@ -93,9 +93,7 @@ struct SetupView: View {
                         } label: {
                             HStack(spacing: 8) {
                                 if isConnecting {
-                                    ProgressView()
-                                        .tint(.white)
-                                        .controlSize(.small)
+                                    DitherLoader(size: 16, tint: .white)
                                 }
                                 Text(isConnecting ? "CONNECTING…" : "CONNECT & SYNC")
                                     .font(RewindFont.monoLabelBold)
@@ -150,7 +148,8 @@ struct SetupView: View {
                 .font(RewindFont.monoLabelBold)
                 .foregroundStyle(RewindColor.ink)
             content()
-                .padding(12)
+                .padding(.horizontal, 12)
+                .frame(minHeight: RewindMetrics.minTapTarget)
                 .background(RewindColor.surface)
                 .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
             Text(hint)

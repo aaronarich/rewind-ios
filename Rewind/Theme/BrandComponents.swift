@@ -104,19 +104,22 @@ struct SectionBandHeader: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline) {
+            HStack(alignment: .firstTextBaseline, spacing: 12) {
                 Text(title)
                     .font(RewindFont.sectionTitle)
                     .foregroundStyle(RewindColor.ink)
-                Spacer()
+                    .lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
                 if let trailingLabel {
                     Text(trailingLabel.uppercased())
-                        .font(RewindFont.monoLabel)
+                        .font(RewindFont.monoSmall)
                         .foregroundStyle(RewindColor.inkMuted)
+                        .lineLimit(1)
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.horizontal, RewindMetrics.gutter)
+            .frame(minHeight: 48)
             EditorialRule()
         }
         .background(RewindColor.paper)
@@ -130,9 +133,9 @@ struct MetricCell: View {
     var accent: Bool = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(label.uppercased())
-                .font(RewindFont.monoLabel)
+                .font(RewindFont.monoSmall)
                 .foregroundStyle(accent ? RewindColor.accent : RewindColor.inkMuted)
                 .lineLimit(1)
             Text(value)
@@ -141,6 +144,9 @@ struct MetricCell: View {
                 .foregroundStyle(accent ? RewindColor.accent : RewindColor.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
+                // Digits roll when the range changes instead of snapping.
+                .contentTransition(.numericText())
+                .animation(.snappy(duration: 0.35), value: value)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
@@ -173,10 +179,12 @@ struct MetricStrip: View {
                         .font(RewindFont.monoSmall)
                         .foregroundStyle(item.accent ? RewindColor.accent : RewindColor.inkMuted)
                     Text(item.value)
-                        .font(RewindFont.sans(22, weight: .regular, relativeTo: .title2))
+                        .font(RewindFont.metricCompact)
                         .monospacedDigit()
                         .foregroundStyle(item.accent ? RewindColor.accent : RewindColor.ink)
                         .minimumScaleFactor(0.6)
+                        .contentTransition(.numericText())
+                        .animation(.snappy(duration: 0.35), value: item.value)
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -245,6 +253,7 @@ struct DitheredArtworkView: View {
                     Image(uiImage: artwork.original)
                         .resizable()
                         .scaledToFill()
+                        .transition(.opacity)
                     if let dithered = artwork.dithered {
                         Image(uiImage: dithered)
                             .interpolation(.none)
@@ -255,6 +264,7 @@ struct DitheredArtworkView: View {
                     }
                 } else {
                     placeholderView
+                        .transition(.opacity)
                 }
             }
             .clipShape(shape)
@@ -274,7 +284,7 @@ struct DitheredArtworkView: View {
         ZStack {
             (accentPlaceholder ? RewindColor.brand : RewindColor.surface)
             Image(systemName: "opticaldisc")
-                .font(.system(size: 20, weight: .light))
+                .font(.system(size: 18, weight: .light))
                 .foregroundStyle(accentPlaceholder ? Color.white.opacity(0.8) : RewindColor.inkSubtle)
         }
     }
@@ -285,13 +295,26 @@ struct DitheredArtworkView: View {
             loaded = nil
             return
         }
+        // Already in memory: adopt it without animating (the body is showing it via the peek).
+        if let warm = container.artworkCache.cachedPair(
+            for: request.url,
+            pixels: Int(pixelGrid),
+            maxPixelSize: request.maxPixelSize
+        ) {
+            loaded = LoadedArtwork(key: key, original: warm.original, dithered: warm.dithered)
+            return
+        }
         let pair = await container.artworkCache.ditheredImage(
             for: request.url,
             pixels: Int(pixelGrid),
             maxPixelSize: request.maxPixelSize
         )
         guard !Task.isCancelled else { return }
-        loaded = pair.map { LoadedArtwork(key: key, original: $0.original, dithered: $0.dithered) }
+        // Covers that had to be fetched or decoded resolve out of the placeholder;
+        // warm-cache hits never reach this path so scrolling stays instant.
+        withAnimation(.easeOut(duration: 0.22)) {
+            loaded = pair.map { LoadedArtwork(key: key, original: $0.original, dithered: $0.dithered) }
+        }
     }
 }
 
@@ -347,7 +370,7 @@ struct ArtworkLightboxSheet: View {
                             .clipped()
                             .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
                         } else {
-                            ProgressView()
+                            DitherLoader(size: 44)
                                 .frame(maxWidth: .infinity)
                                 .aspectRatio(1, contentMode: .fit)
                         }
@@ -378,7 +401,8 @@ struct ArtworkLightboxSheet: View {
                             showDithered.toggle()
                         }
                     }
-                    .font(RewindFont.monoLabelBold)
+                    .font(RewindFont.bodyMedium)
+                    .accessibilityHint("Toggles the Bayer dither overlay")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
@@ -391,42 +415,6 @@ struct ArtworkLightboxSheet: View {
                     ditheredImage = pair.dithered
                 }
             }
-        }
-    }
-}
-
-/// Interactive Liquid Glass time-range switcher (`7D / 30D / 90D / 365D / ALL`).
-struct GlassRangeBar: View {
-    @Binding var selection: StatsRange
-    @Namespace private var glassNamespace
-
-    var body: some View {
-        GlassEffectContainer(spacing: 8) {
-            HStack(spacing: 6) {
-                ForEach(StatsRange.allCases) { range in
-                    let isSelected = selection == range
-                    Button {
-                        withAnimation(.snappy(duration: 0.25)) {
-                            selection = range
-                        }
-                    } label: {
-                        Text(range.label)
-                            .font(RewindFont.monoLabelBold)
-                            .foregroundStyle(isSelected ? Color.white : RewindColor.ink)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 9)
-                            .contentShape(.capsule)
-                            .glassEffect(
-                                isSelected ? .regular.tint(RewindColor.brand) : .regular,
-                                in: .capsule
-                            )
-                            .glassEffectID(range.rawValue, in: glassNamespace)
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 8)
         }
     }
 }

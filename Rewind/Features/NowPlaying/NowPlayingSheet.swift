@@ -18,7 +18,7 @@ struct NowPlayingSheet: View {
                         HStack(spacing: 8) {
                             if track.isPaused {
                                 Image(systemName: "pause.fill")
-                                    .font(.caption)
+                                    .font(.system(size: 11, weight: .semibold))
                                     .foregroundStyle(Color.white)
                             } else {
                                 AnimatedEqualizer(tint: .white, height: 12)
@@ -32,8 +32,8 @@ struct NowPlayingSheet: View {
                             .font(RewindFont.monoSmall)
                             .foregroundStyle(Color.white.opacity(0.9))
                     }
-                    .padding(.horizontal, 16)
-                    .padding(.vertical, 10)
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .frame(height: 36)
                     .background(RewindColor.brand)
 
                     EditorialRule()
@@ -52,6 +52,9 @@ struct NowPlayingSheet: View {
                                 revealOriginal.toggle()
                             }
                         }
+                        .accessibilityLabel("Album artwork")
+                        .accessibilityHint("Double tap to toggle the dither overlay")
+                        .accessibilityAddTraits(.isButton)
 
                         Text("Hold cover to dissolve 4×4 Bayer dither")
                             .font(RewindFont.monoSmall)
@@ -94,35 +97,42 @@ struct NowPlayingSheet: View {
                         // Liquid Glass action pills to jump directly into cached library reports
                         GlassEffectContainer(spacing: 8) {
                             HStack(spacing: 8) {
-                                Button("View Track") {
+                                Button {
                                     dismiss()
                                     onNavigate(.track(artist: track.artistName, track: track.trackName))
+                                } label: {
+                                    actionLabel("Track")
                                 }
-                                .font(RewindFont.monoLabelBold)
                                 .buttonStyle(.glassProminent)
                                 .tint(RewindColor.brand)
+                                .accessibilityLabel("View track")
 
-                                Button("View Artist") {
+                                Button {
                                     dismiss()
                                     onNavigate(.artist(name: track.artistName))
+                                } label: {
+                                    actionLabel("Artist")
                                 }
-                                .font(RewindFont.monoLabelBold)
                                 .buttonStyle(.glass)
+                                .accessibilityLabel("View artist")
 
                                 if let album = track.releaseName, !album.isEmpty {
-                                    Button("Album") {
+                                    Button {
                                         dismiss()
                                         onNavigate(.album(artist: track.artistName, release: album))
+                                    } label: {
+                                        actionLabel("Album")
                                     }
-                                    .font(RewindFont.monoLabelBold)
                                     .buttonStyle(.glass)
+                                    .accessibilityLabel("View album")
                                 }
                             }
                         }
+                        .controlSize(.large)
                         .padding(.top, 12)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
+                    .padding(RewindMetrics.gutter)
                 }
             }
             .background(RewindColor.paper)
@@ -133,5 +143,13 @@ struct NowPlayingSheet: View {
                 }
             }
         }
+    }
+
+    /// Equal-width, full-height labels so the three actions read as one row of matching buttons.
+    private func actionLabel(_ title: String) -> some View {
+        Text(title.uppercased())
+            .font(RewindFont.monoLabelBold)
+            .lineLimit(1)
+            .frame(maxWidth: .infinity)
     }
 }
