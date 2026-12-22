@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Track drill-down view mirroring `resources/js/pages/Track.tsx`.
+/// Track drill-down view with Family.co cards and cassette pull-to-refresh.
 struct TrackDetailView: View {
     let artistName: String
     let trackName: String
@@ -14,53 +14,60 @@ struct TrackDetailView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            CassetteRefreshScrollView(
+                onRefresh: { await loadReport(forceRemote: true) },
+                accentColor: BandPaint.green.pop
+            ) {
                 if let report {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: RewindMetrics.sectionSpacing) {
                         header(report)
 
                         YearBarChartView(years: report.years)
                             .band(.red)
 
                         if !report.recent.isEmpty {
-                            Group {
-                                SectionBandHeader(
-                                    title: "Every play",
-                                    trailingLabel: report.recent.count < report.summary.plays
-                                        ? "Latest \(report.recent.count) of \(report.summary.plays.formatted())"
-                                        : RewindFormat.plays(report.summary.plays)
-                                )
-                                .id(Self.playsAnchor)
-                                PagedSection(
-                                    items: report.recent,
-                                    itemNoun: "plays",
-                                    onPageChange: {
-                                        withAnimation(.snappy(duration: 0.3)) {
-                                            proxy.scrollTo(Self.playsAnchor, anchor: .top)
+                            FamilyCard {
+                                VStack(spacing: 0) {
+                                    SectionBandHeader(
+                                        title: "Every play",
+                                        trailingLabel: report.recent.count < report.summary.plays
+                                            ? "Latest \(report.recent.count) of \(report.summary.plays.formatted())"
+                                            : RewindFormat.plays(report.summary.plays)
+                                    )
+                                    .id(Self.playsAnchor)
+                                    PagedSection(
+                                        items: report.recent,
+                                        itemNoun: "plays",
+                                        onPageChange: {
+                                            withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
+                                                proxy.scrollTo(Self.playsAnchor, anchor: .top)
+                                            }
+                                        }
+                                    ) { listens, _ in
+                                        EditorialRows(items: listens) { _, listen in
+                                            PlayRowView(listen: listen)
                                         }
                                     }
-                                ) { listens, _ in
-                                    EditorialRows(items: listens) { _, listen in
-                                        PlayRowView(listen: listen)
-                                    }
                                 }
-                                EditorialRule()
                             }
                             .band(.green)
                         }
                     }
-                    .padding(.bottom, 32)
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                     .transition(.opacity)
                 } else {
-                    LoadingBand(label: "Loading track")
-                        .transition(.opacity)
+                    FamilyCard {
+                        LoadingBand(label: "Loading track")
+                    }
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .padding(.top, 8)
+                    .transition(.opacity)
                 }
             }
         }
         .detailScreen(title: report?.trackName ?? trackName, isRefreshing: isRefreshing, hasContent: report != nil)
-        .refreshable {
-            await loadReport(forceRemote: true)
-        }
         .task(id: "\(artistName)-\(trackName)") {
             await loadReport(forceRemote: false)
         }
@@ -96,48 +103,61 @@ struct TrackDetailView: View {
     }
 
     private func header(_ report: TrackReport) -> some View {
-        VStack(spacing: 0) {
-            DetailHeader(
-                eyebrow: "Track",
-                title: report.trackName,
-                artworkURL: report.summary.artworkURL,
-                onTapArtwork: report.summary.artworkURL.map { url in
-                    { lightboxItem = LightboxItem(url: url, title: report.trackName, subtitle: report.artistName) }
-                }
-            ) {
-                NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
-                    InlineLinkLabel(text: "by \(report.artistName) →")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Artist, \(report.artistName)")
-                .padding(.vertical, 2)
-
-                if let firstAlbum = report.albums.first {
-                    NavigationLink(
-                        value: LibraryRoute.album(artist: report.artistName, release: firstAlbum.releaseName)
-                    ) {
-                        InlineLinkLabel(
-                            text: "on \(firstAlbum.releaseName) →",
-                            font: RewindFont.caption,
-                            color: RewindColor.inkMuted
-                        )
+        FamilyCard {
+            VStack(spacing: 0) {
+                DetailHeader(
+                    eyebrow: "Track",
+                    title: report.trackName,
+                    artworkURL: report.summary.artworkURL,
+                    onTapArtwork: report.summary.artworkURL.map { url in
+                        { lightboxItem = LightboxItem(url: url, title: report.trackName, subtitle: report.artistName) }
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Album, \(firstAlbum.releaseName)")
-                    .padding(.vertical, 4)
+                ) {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            artistLink(report)
+                            if let firstAlbum = report.albums.first {
+                                albumLink(report, album: firstAlbum)
+                            }
+                        }
+                        VStack(alignment: .leading, spacing: 0) {
+                            artistLink(report)
+                            if let firstAlbum = report.albums.first {
+                                albumLink(report, album: firstAlbum)
+                            }
+                        }
+                    }
+
+                    DetailMetaText(text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))")
                 }
 
-                DetailMetaText(
-                    text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))"
-                )
+                MetricStrip(items: [
+                    .init(label: "Plays", value: report.summary.plays.formatted()),
+                    .init(label: "Length", value: RewindFormat.durationMs(report.summary.durationMs)),
+                    .init(label: "Time", value: RewindFormat.hours(fromMs: report.summary.listeningMs), accent: true),
+                ])
             }
-
-            MetricStrip(items: [
-                .init(label: "Plays", value: report.summary.plays.formatted()),
-                .init(label: "Length", value: RewindFormat.durationMs(report.summary.durationMs)),
-                .init(label: "Time", value: RewindFormat.hours(fromMs: report.summary.listeningMs), accent: true),
-            ])
-            EditorialRule()
         }
+        .band(.green)
+    }
+
+    private func artistLink(_ report: TrackReport) -> some View {
+        NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
+            InlineLinkLabel(text: "by \(report.artistName) →")
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Artist, \(report.artistName)")
+    }
+
+    private func albumLink(_ report: TrackReport, album: RankedAlbum) -> some View {
+        NavigationLink(value: LibraryRoute.album(artist: report.artistName, release: album.releaseName)) {
+            InlineLinkLabel(
+                text: "on \(album.releaseName) →",
+                font: RewindFont.captionMedium,
+                color: RewindColor.inkMuted
+            )
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Album, \(album.releaseName)")
     }
 }

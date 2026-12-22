@@ -44,10 +44,12 @@
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>dev.aarich.rewind.sync</string>
+		<string>dev.aarich.rewind.backfill</string>
 	</array>
 	<key>UIBackgroundModes</key>
 	<array>
 		<string>fetch</string>
+		<string>processing</string>
 	</array>
 	<key>UIAppFonts</key>
 	<array>

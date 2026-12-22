@@ -144,6 +144,7 @@ final class Rubble: PixelAnimation, Identifiable {
 /// Lays the crumbling animation over `cover` whenever the playing track changes.
 struct CrumblingCover<Cover: View>: View {
     let track: NowPlayingTrack
+    var cornerRadius: CGFloat = RewindMetrics.tileRadius
     let request: (String?) -> CoverRequest?
     @ViewBuilder let cover: () -> Cover
 
@@ -169,7 +170,11 @@ struct CrumblingCover<Cover: View>: View {
                 if let rubble {
                     PixelSurface(animation: rubble, grid: .square(rubble.size))
                         .background(RewindColor.surface)
-                        .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
+                        .clipShape(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                                .strokeBorder(RewindColor.rule, lineWidth: 1)
+                        )
                         .id(rubble.id)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
@@ -306,7 +311,11 @@ struct LargeCoverView: View {
             })
         }
         .aspectRatio(1, contentMode: .fit)
-        .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
+        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .strokeBorder(RewindColor.rule, lineWidth: 1)
+        )
         .task(id: "\(container.whimsy.palette.rawValue)|\(urlString ?? "")") {
             await load()
         }

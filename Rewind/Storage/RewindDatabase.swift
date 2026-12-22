@@ -46,6 +46,9 @@ actor RewindDatabase {
             CREATE INDEX IF NOT EXISTS idx_listens_artist_release_nocase
                 ON listens(artist_name COLLATE NOCASE, release_name COLLATE NOCASE, played_at DESC);
 
+            CREATE INDEX IF NOT EXISTS idx_listens_artist_played_at
+                ON listens(artist_name COLLATE NOCASE, played_at DESC);
+
             CREATE VIRTUAL TABLE IF NOT EXISTS listens_fts USING fts5(
                 artist_name,
                 track_name,
@@ -135,6 +138,12 @@ actor RewindDatabase {
                     isrc = COALESCE(excluded.isrc, listens.isrc),
                     external_id = COALESCE(excluded.external_id, listens.external_id),
                     artwork_url = COALESCE(excluded.artwork_url, listens.artwork_url)
+                WHERE (excluded.remote_id IS NOT NULL AND listens.remote_id IS NULL)
+                   OR (excluded.release_name IS NOT NULL AND listens.release_name IS NULL)
+                   OR (excluded.duration_ms IS NOT NULL AND listens.duration_ms IS NULL)
+                   OR (excluded.isrc IS NOT NULL AND listens.isrc IS NULL)
+                   OR (excluded.external_id IS NOT NULL AND listens.external_id IS NULL)
+                   OR (excluded.artwork_url IS NOT NULL AND listens.artwork_url IS NULL)
                 """
             let rows: [[SQLiteValue]] = items.map { item in
                 let ts = Int64(item.playedAt.timeIntervalSince1970)
@@ -165,7 +174,13 @@ actor RewindDatabase {
         try connection.transaction {
             try connection.run("DELETE FROM listens")
             try connection.run("DELETE FROM cached_reports")
-            try connection.run("DELETE FROM sync_state WHERE key IN ('last_remote_id', 'last_sync_at', 'total_remote_count', 'server_supports_sync_api', 'recent_pages_loaded')")
+            try connection.run("""
+                DELETE FROM sync_state WHERE key IN (
+                    'last_remote_id', 'last_sync_at', 'total_remote_count', 'server_supports_sync_api',
+                    'recent_pages_loaded', 'backfill_next_page', 'backfill_anchor_total',
+                    'backfill_complete', 'backfill_retry_after'
+                )
+                """)
         }
     }
 
@@ -235,36 +250,133 @@ actor RewindDatabase {
     // MARK: - Overview Stats (matching `src/actions/stats.rs`)
 
     func computeStats(range: StatsRange, limit: Int = 10, now: Date = .now) throws -> ListeningStats {
-        let since = range.sinceTimestamp(now: now)
-        let whereClause = since == nil ? "" : "WHERE played_at >= ?"
-        let rangeBindings: [SQLiteValue] = since.map { [.int64($0)] } ?? []
+        if let since = range.sinceTimestamp(now: now) {
+            let rangeBindings: [SQLiteValue] = [.int64(since)]
+            let totals = try connection.queryOne(
+                """
+                SELECT COUNT(*) AS total_listens,
+                       COUNT(DISTINCT artist_name COLLATE NOCASE) AS unique_artists,
+                       COUNT(DISTINCT lower(artist_name) || char(0) || lower(track_name)) AS unique_tracks,
+                       COALESCE(SUM(duration_ms), 0) AS total_listening_ms
+                FROM listens
+                WHERE played_at >= ?
+                """,
+                bindings: rangeBindings
+            ) { row in
+                (row.int(0), row.int(1), row.int(2), row.int64(3))
+            } ?? (0, 0, 0, 0)
 
+            // Unary `+` keeps SQLite on `idx_listens_played_at` for recent windows instead of scanning every artist.
+            let topArtists = try connection.query(
+                """
+                SELECT artist_name,
+                       COUNT(*) AS plays,
+                       MAX(artwork_url) AS artwork_url
+                FROM listens
+                WHERE played_at >= ?
+                GROUP BY +artist_name COLLATE NOCASE
+                ORDER BY plays DESC, artist_name COLLATE NOCASE ASC
+                LIMIT ?
+                """,
+                bindings: rangeBindings + [.int64(Int64(limit))]
+            ) { row in
+                RankedArtist(
+                    artistName: row.string(0),
+                    plays: row.int(1),
+                    artworkURL: row.optionalString(2)
+                )
+            }
+
+            let topTracks = try connection.query(
+                """
+                SELECT artist_name,
+                       track_name,
+                       MAX(release_name) AS release_name,
+                       MAX(artwork_url) AS artwork_url,
+                       MAX(duration_ms) AS duration_ms,
+                       COUNT(*) AS plays
+                FROM listens
+                WHERE played_at >= ?
+                GROUP BY +artist_name COLLATE NOCASE, +track_name COLLATE NOCASE
+                ORDER BY plays DESC, track_name COLLATE NOCASE ASC
+                LIMIT ?
+                """,
+                bindings: rangeBindings + [.int64(Int64(limit))]
+            ) { row in
+                RankedTrack(
+                    artistName: row.string(0),
+                    trackName: row.string(1),
+                    releaseName: row.optionalString(2),
+                    artworkURL: row.optionalString(3),
+                    durationMs: row.optionalInt64(4),
+                    plays: row.int(5)
+                )
+            }
+
+            let topAlbums = try connection.query(
+                """
+                SELECT artist_name,
+                       release_name,
+                       MAX(artwork_url) AS artwork_url,
+                       COUNT(*) AS plays
+                FROM listens
+                WHERE played_at >= ? AND release_name IS NOT NULL AND release_name != ''
+                GROUP BY +artist_name COLLATE NOCASE, +release_name COLLATE NOCASE
+                ORDER BY plays DESC, release_name COLLATE NOCASE ASC
+                LIMIT ?
+                """,
+                bindings: rangeBindings + [.int64(Int64(limit))]
+            ) { row in
+                RankedAlbum(
+                    artistName: row.string(0),
+                    releaseName: row.string(1),
+                    artworkURL: row.optionalString(2),
+                    plays: row.int(3)
+                )
+            }
+
+            return ListeningStats(
+                range: range,
+                totalListens: totals.0,
+                uniqueArtists: totals.1,
+                uniqueTracks: totals.2,
+                totalListeningMs: totals.3,
+                topArtists: topArtists,
+                topTracks: topTracks,
+                topAlbums: topAlbums
+            )
+        }
+
+        // All-time charts rank from COLLATE NOCASE covering indexes first, then look up artwork only for winners.
         let totals = try connection.queryOne(
             """
-            SELECT COUNT(*) AS total_listens,
-                   COUNT(DISTINCT artist_name COLLATE NOCASE) AS unique_artists,
-                   COUNT(DISTINCT lower(artist_name) || char(0) || lower(track_name)) AS unique_tracks,
-                   COALESCE(SUM(duration_ms), 0) AS total_listening_ms
-            FROM listens
-            \(whereClause)
-            """,
-            bindings: rangeBindings
+            SELECT (SELECT COUNT(*) FROM listens) AS total_listens,
+                   (SELECT COUNT(*) FROM (SELECT 1 FROM listens GROUP BY artist_name COLLATE NOCASE)) AS unique_artists,
+                   (SELECT COUNT(*) FROM (SELECT 1 FROM listens GROUP BY artist_name COLLATE NOCASE, track_name COLLATE NOCASE)) AS unique_tracks,
+                   (SELECT COALESCE(SUM(duration_ms), 0) FROM listens) AS total_listening_ms
+            """
         ) { row in
             (row.int(0), row.int(1), row.int(2), row.int64(3))
         } ?? (0, 0, 0, 0)
 
         let topArtists = try connection.query(
             """
-            SELECT artist_name,
-                   COUNT(*) AS plays,
-                   MAX(artwork_url) AS artwork_url
-            FROM listens
-            \(whereClause)
-            GROUP BY artist_name COLLATE NOCASE
-            ORDER BY plays DESC, artist_name COLLATE NOCASE ASC
-            LIMIT ?
+            WITH top AS (
+                SELECT artist_name, COUNT(*) AS plays
+                FROM listens
+                GROUP BY artist_name COLLATE NOCASE
+                ORDER BY plays DESC, artist_name COLLATE NOCASE ASC
+                LIMIT ?
+            )
+            SELECT top.artist_name,
+                   top.plays,
+                   (SELECT artwork_url FROM listens INDEXED BY idx_listens_artist_played_at
+                    WHERE artist_name = top.artist_name COLLATE NOCASE AND artwork_url IS NOT NULL
+                    ORDER BY played_at DESC LIMIT 1) AS artwork_url
+            FROM top
+            ORDER BY top.plays DESC, top.artist_name COLLATE NOCASE ASC
             """,
-            bindings: rangeBindings + [.int64(Int64(limit))]
+            bindings: [.int64(Int64(limit))]
         ) { row in
             RankedArtist(
                 artistName: row.string(0),
@@ -275,19 +387,26 @@ actor RewindDatabase {
 
         let topTracks = try connection.query(
             """
-            SELECT artist_name,
-                   track_name,
-                   MAX(release_name) AS release_name,
-                   MAX(artwork_url) AS artwork_url,
-                   MAX(duration_ms) AS duration_ms,
-                   COUNT(*) AS plays
-            FROM listens
-            \(whereClause)
-            GROUP BY artist_name COLLATE NOCASE, track_name COLLATE NOCASE
-            ORDER BY plays DESC, track_name COLLATE NOCASE ASC
-            LIMIT ?
+            WITH top AS (
+                SELECT artist_name, track_name, COUNT(*) AS plays
+                FROM listens
+                GROUP BY artist_name COLLATE NOCASE, track_name COLLATE NOCASE
+                ORDER BY plays DESC, track_name COLLATE NOCASE ASC
+                LIMIT ?
+            )
+            SELECT top.artist_name,
+                   top.track_name,
+                   (SELECT MAX(release_name) FROM listens
+                    WHERE artist_name = top.artist_name COLLATE NOCASE AND track_name = top.track_name COLLATE NOCASE) AS release_name,
+                   (SELECT MAX(artwork_url) FROM listens
+                    WHERE artist_name = top.artist_name COLLATE NOCASE AND track_name = top.track_name COLLATE NOCASE) AS artwork_url,
+                   (SELECT MAX(duration_ms) FROM listens
+                    WHERE artist_name = top.artist_name COLLATE NOCASE AND track_name = top.track_name COLLATE NOCASE) AS duration_ms,
+                   top.plays
+            FROM top
+            ORDER BY top.plays DESC, top.track_name COLLATE NOCASE ASC
             """,
-            bindings: rangeBindings + [.int64(Int64(limit))]
+            bindings: [.int64(Int64(limit))]
         ) { row in
             RankedTrack(
                 artistName: row.string(0),
@@ -299,23 +418,25 @@ actor RewindDatabase {
             )
         }
 
-        let albumWhere = since == nil
-            ? "WHERE release_name IS NOT NULL AND release_name != ''"
-            : "WHERE played_at >= ? AND release_name IS NOT NULL AND release_name != ''"
-
         let topAlbums = try connection.query(
             """
-            SELECT artist_name,
-                   release_name,
-                   MAX(artwork_url) AS artwork_url,
-                   COUNT(*) AS plays
-            FROM listens
-            \(albumWhere)
-            GROUP BY artist_name COLLATE NOCASE, release_name COLLATE NOCASE
-            ORDER BY plays DESC, release_name COLLATE NOCASE ASC
-            LIMIT ?
+            WITH top AS (
+                SELECT artist_name, release_name, COUNT(*) AS plays
+                FROM listens
+                WHERE release_name IS NOT NULL AND release_name != ''
+                GROUP BY artist_name COLLATE NOCASE, release_name COLLATE NOCASE
+                ORDER BY plays DESC, release_name COLLATE NOCASE ASC
+                LIMIT ?
+            )
+            SELECT top.artist_name,
+                   top.release_name,
+                   (SELECT MAX(artwork_url) FROM listens
+                    WHERE artist_name = top.artist_name COLLATE NOCASE AND release_name = top.release_name COLLATE NOCASE) AS artwork_url,
+                   top.plays
+            FROM top
+            ORDER BY top.plays DESC, top.release_name COLLATE NOCASE ASC
             """,
-            bindings: rangeBindings + [.int64(Int64(limit))]
+            bindings: [.int64(Int64(limit))]
         ) { row in
             RankedAlbum(
                 artistName: row.string(0),
@@ -368,42 +489,84 @@ actor RewindDatabase {
         }
     }
 
-    func browseArtists(sort: LibrarySort = .plays, limit: Int = 100, offset: Int = 0) throws -> [RankedArtist] {
+    func browseArtists(
+        sort: LibrarySort = .plays,
+        range: StatsRange = .all,
+        limit: Int = 100,
+        offset: Int = 0,
+        now: Date = .now
+    ) throws -> [RankedArtist] {
+        let since = range.sinceTimestamp(now: now)
         let orderClause = switch sort {
         case .plays: "plays DESC, artist_name COLLATE NOCASE ASC"
-        case .recent: "MAX(played_at) DESC, plays DESC"
+        case .recent: "last_played DESC, plays DESC"
         case .alphabetical: "artist_name COLLATE NOCASE ASC"
         }
+        let whereClause = since == nil ? "" : "WHERE played_at >= ?"
+        let groupPrefix = since == nil ? "" : "+"
+        let rangeBindings: [SQLiteValue] = since.map { [.int64($0)] } ?? []
         return try connection.query(
             """
-            SELECT artist_name, COUNT(*) AS plays, MAX(artwork_url) AS artwork_url
-            FROM listens
-            GROUP BY artist_name COLLATE NOCASE
+            WITH grouped AS (
+                SELECT artist_name, COUNT(*) AS plays, MAX(played_at) AS last_played
+                FROM listens
+                \(whereClause)
+                GROUP BY \(groupPrefix)artist_name COLLATE NOCASE
+                ORDER BY \(orderClause)
+                LIMIT ? OFFSET ?
+            )
+            SELECT grouped.artist_name,
+                   grouped.plays,
+                   (SELECT artwork_url FROM listens INDEXED BY idx_listens_artist_played_at
+                    WHERE artist_name = grouped.artist_name COLLATE NOCASE AND artwork_url IS NOT NULL
+                    ORDER BY played_at DESC LIMIT 1) AS artwork_url
+            FROM grouped
             ORDER BY \(orderClause)
-            LIMIT ? OFFSET ?
             """,
-            bindings: [.int64(Int64(limit)), .int64(Int64(offset))]
+            bindings: rangeBindings + [.int64(Int64(limit)), .int64(Int64(offset))]
         ) { row in
             RankedArtist(artistName: row.string(0), plays: row.int(1), artworkURL: row.optionalString(2))
         }
     }
 
-    func browseAlbums(sort: LibrarySort = .plays, limit: Int = 100, offset: Int = 0) throws -> [RankedAlbum] {
+    func browseAlbums(
+        sort: LibrarySort = .plays,
+        range: StatsRange = .all,
+        limit: Int = 100,
+        offset: Int = 0,
+        now: Date = .now
+    ) throws -> [RankedAlbum] {
+        let since = range.sinceTimestamp(now: now)
         let orderClause = switch sort {
         case .plays: "plays DESC, release_name COLLATE NOCASE ASC"
-        case .recent: "MAX(played_at) DESC, plays DESC"
+        case .recent: "last_played DESC, plays DESC"
         case .alphabetical: "release_name COLLATE NOCASE ASC"
         }
+        let whereClause = since == nil
+            ? "WHERE release_name IS NOT NULL AND release_name != ''"
+            : "WHERE played_at >= ? AND release_name IS NOT NULL AND release_name != ''"
+        let groupPrefix = since == nil ? "" : "+"
+        let rangeBindings: [SQLiteValue] = since.map { [.int64($0)] } ?? []
         return try connection.query(
             """
-            SELECT artist_name, release_name, MAX(artwork_url) AS artwork_url, COUNT(*) AS plays
-            FROM listens
-            WHERE release_name IS NOT NULL AND release_name != ''
-            GROUP BY artist_name COLLATE NOCASE, release_name COLLATE NOCASE
+            WITH grouped AS (
+                SELECT artist_name, release_name, COUNT(*) AS plays, MAX(played_at) AS last_played
+                FROM listens
+                \(whereClause)
+                GROUP BY \(groupPrefix)artist_name COLLATE NOCASE, \(groupPrefix)release_name COLLATE NOCASE
+                ORDER BY \(orderClause)
+                LIMIT ? OFFSET ?
+            )
+            SELECT grouped.artist_name,
+                   grouped.release_name,
+                   (SELECT MAX(artwork_url) FROM listens
+                    WHERE artist_name = grouped.artist_name COLLATE NOCASE
+                      AND release_name = grouped.release_name COLLATE NOCASE) AS artwork_url,
+                   grouped.plays
+            FROM grouped
             ORDER BY \(orderClause)
-            LIMIT ? OFFSET ?
             """,
-            bindings: [.int64(Int64(limit)), .int64(Int64(offset))]
+            bindings: rangeBindings + [.int64(Int64(limit)), .int64(Int64(offset))]
         ) { row in
             RankedAlbum(
                 artistName: row.string(0),
@@ -414,22 +577,48 @@ actor RewindDatabase {
         }
     }
 
-    func browseTracks(sort: LibrarySort = .plays, limit: Int = 100, offset: Int = 0) throws -> [RankedTrack] {
+    func browseTracks(
+        sort: LibrarySort = .plays,
+        range: StatsRange = .all,
+        limit: Int = 100,
+        offset: Int = 0,
+        now: Date = .now
+    ) throws -> [RankedTrack] {
+        let since = range.sinceTimestamp(now: now)
         let orderClause = switch sort {
         case .plays: "plays DESC, track_name COLLATE NOCASE ASC"
-        case .recent: "MAX(played_at) DESC, plays DESC"
+        case .recent: "last_played DESC, plays DESC"
         case .alphabetical: "track_name COLLATE NOCASE ASC"
         }
+        let whereClause = since == nil ? "" : "WHERE played_at >= ?"
+        let groupPrefix = since == nil ? "" : "+"
+        let rangeBindings: [SQLiteValue] = since.map { [.int64($0)] } ?? []
         return try connection.query(
             """
-            SELECT artist_name, track_name, MAX(release_name) AS release_name,
-                   MAX(artwork_url) AS artwork_url, MAX(duration_ms) AS duration_ms, COUNT(*) AS plays
-            FROM listens
-            GROUP BY artist_name COLLATE NOCASE, track_name COLLATE NOCASE
+            WITH grouped AS (
+                SELECT artist_name, track_name, COUNT(*) AS plays, MAX(played_at) AS last_played
+                FROM listens
+                \(whereClause)
+                GROUP BY \(groupPrefix)artist_name COLLATE NOCASE, \(groupPrefix)track_name COLLATE NOCASE
+                ORDER BY \(orderClause)
+                LIMIT ? OFFSET ?
+            )
+            SELECT grouped.artist_name,
+                   grouped.track_name,
+                   (SELECT MAX(release_name) FROM listens
+                    WHERE artist_name = grouped.artist_name COLLATE NOCASE
+                      AND track_name = grouped.track_name COLLATE NOCASE) AS release_name,
+                   (SELECT MAX(artwork_url) FROM listens
+                    WHERE artist_name = grouped.artist_name COLLATE NOCASE
+                      AND track_name = grouped.track_name COLLATE NOCASE) AS artwork_url,
+                   (SELECT MAX(duration_ms) FROM listens
+                    WHERE artist_name = grouped.artist_name COLLATE NOCASE
+                      AND track_name = grouped.track_name COLLATE NOCASE) AS duration_ms,
+                   grouped.plays
+            FROM grouped
             ORDER BY \(orderClause)
-            LIMIT ? OFFSET ?
             """,
-            bindings: [.int64(Int64(limit)), .int64(Int64(offset))]
+            bindings: rangeBindings + [.int64(Int64(limit)), .int64(Int64(offset))]
         ) { row in
             RankedTrack(
                 artistName: row.string(0),
@@ -459,12 +648,17 @@ actor RewindDatabase {
         guard !years.isEmpty else { return nil }
 
         let selectedYear = year.flatMap { y in years.contains(where: { $0.year == y }) ? y : nil }
-        let yearString = selectedYear.map { String(format: "%04d", $0) }
+        let utcYearBounds: (Int64, Int64)? = selectedYear.flatMap { y in
+            guard let start = RewindDateParser.parse(String(format: "%04d-01-01T00:00:00Z", y)),
+                  let end = RewindDateParser.parse(String(format: "%04d-01-01T00:00:00Z", y + 1))
+            else { return nil }
+            return (Int64(start.timeIntervalSince1970), Int64(end.timeIntervalSince1970))
+        }
 
         let canonicalArtist = try connection.queryOne(
             """
             SELECT artist_name
-            FROM listens
+            FROM listens INDEXED BY idx_listens_artist_played_at
             WHERE artist_name = ? COLLATE NOCASE
             GROUP BY artist_name
             ORDER BY COUNT(*) DESC, MAX(played_at) DESC
@@ -473,8 +667,10 @@ actor RewindDatabase {
             bindings: [.text(artist)]
         ) { $0.string(0) } ?? artist
 
-        let yearClause = yearString == nil ? "" : "AND substr(played_at_iso, 1, 4) = ?"
-        let baseBindings: [SQLiteValue] = yearString.map { [.text(artist), .text($0)] } ?? [.text(artist)]
+        let yearClause = utcYearBounds == nil ? "" : "AND played_at >= ? AND played_at < ?"
+        let baseBindings: [SQLiteValue] = utcYearBounds.map {
+            [.text(artist), .int64($0.0), .int64($0.1)]
+        } ?? [.text(artist)]
 
         let summaryResult: PlaySummary? = try connection.queryOne(
             """
@@ -778,6 +974,8 @@ actor RewindDatabase {
         period: HistoryPeriod? = nil,
         limit: Int = 50,
         offset: Int = 0,
+        before: (playedAt: Date, localID: Int64)? = nil,
+        includeTotal: Bool = true,
         calendar: Calendar = .current
     ) throws -> (listens: [Listen], total: Int) {
         var clauses: [String] = []
@@ -805,12 +1003,37 @@ actor RewindDatabase {
             }
         }
 
-        let whereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
+        let baseWhereSQL = clauses.isEmpty ? "" : "WHERE " + clauses.joined(separator: " AND ")
 
-        let total = try connection.queryOne(
-            "SELECT COUNT(*) FROM listens l \(joinFTS) \(whereSQL)",
-            bindings: bindings
-        ) { $0.int(0) } ?? 0
+        let total: Int
+        if includeTotal {
+            total = try connection.queryOne(
+                "SELECT COUNT(*) FROM listens l \(joinFTS) \(baseWhereSQL)",
+                bindings: bindings
+            ) { $0.int(0) } ?? 0
+        } else {
+            total = -1
+        }
+
+        // Keyset pagination avoids O(N) OFFSET scans when scrolling deep into 100k+ archives.
+        var pageClauses = clauses
+        var pageBindings = bindings
+        let useKeyset = before != nil
+        if let before {
+            let ts = Int64(before.playedAt.timeIntervalSince1970)
+            pageClauses.append("(l.played_at < ? OR (l.played_at = ? AND l.local_id < ?))")
+            pageBindings.append(.int64(ts))
+            pageBindings.append(.int64(ts))
+            pageBindings.append(.int64(before.localID))
+        }
+        let pageWhereSQL = pageClauses.isEmpty ? "" : "WHERE " + pageClauses.joined(separator: " AND ")
+        let paginationSQL = useKeyset ? "LIMIT ?" : "LIMIT ? OFFSET ?"
+        if useKeyset {
+            pageBindings.append(.int64(Int64(limit)))
+        } else {
+            pageBindings.append(.int64(Int64(limit)))
+            pageBindings.append(.int64(Int64(offset)))
+        }
 
         let rows = try connection.query(
             """
@@ -818,11 +1041,11 @@ actor RewindDatabase {
                    l.duration_ms, l.isrc, l.external_id, l.source, l.played_at, l.artwork_url
             FROM listens l
             \(joinFTS)
-            \(whereSQL)
+            \(pageWhereSQL)
             ORDER BY l.played_at DESC, l.local_id DESC
-            LIMIT ? OFFSET ?
+            \(paginationSQL)
             """,
-            bindings: bindings + [.int64(Int64(limit)), .int64(Int64(offset))]
+            bindings: pageBindings
         ) { Self.mapListen($0) }
 
         return (rows, total)
@@ -956,21 +1179,20 @@ actor RewindDatabase {
     func removePendingScrobbles(ids: [Int64]) throws {
         guard !ids.isEmpty else { return }
         try connection.transaction {
-            for id in ids {
-                try connection.run("DELETE FROM pending_scrobbles WHERE id = ?", bindings: [.int64(id)])
-            }
+            try connection.runBatch(
+                "DELETE FROM pending_scrobbles WHERE id = ?",
+                rows: ids.map { [.int64($0)] }
+            )
         }
     }
 
     func markPendingScrobblesFailed(ids: [Int64], error: String) throws {
         guard !ids.isEmpty else { return }
         try connection.transaction {
-            for id in ids {
-                try connection.run(
-                    "UPDATE pending_scrobbles SET retry_count = retry_count + 1, last_error = ? WHERE id = ?",
-                    bindings: [.text(error), .int64(id)]
-                )
-            }
+            try connection.runBatch(
+                "UPDATE pending_scrobbles SET retry_count = retry_count + 1, last_error = ? WHERE id = ?",
+                rows: ids.map { [.text(error), .int64($0)] }
+            )
         }
     }
 
@@ -1005,16 +1227,16 @@ actor RewindDatabase {
                     play_count = excluded.play_count,
                     last_played_at = excluded.last_played_at
                 """
-            for snap in snapshots {
-                try connection.run(sql, bindings: [
+            try connection.runBatch(sql, rows: snapshots.map { snap in
+                [
                     .text(snap.persistentID),
                     .text(snap.artistName),
                     .text(snap.trackName),
                     snap.releaseName.map(SQLiteValue.text) ?? .null,
                     .int64(Int64(snap.playCount)),
                     snap.lastPlayedAt.map { .int64(Int64($0.timeIntervalSince1970)) } ?? .null,
-                ])
-            }
+                ]
+            })
         }
     }
 

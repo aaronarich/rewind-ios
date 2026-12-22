@@ -322,11 +322,24 @@ struct AppleMusicSnapshot: Hashable, Sendable {
 
 struct SyncStatus: Sendable, Equatable {
     var isSyncing: Bool = false
+    var isBackfilling: Bool = false
     var syncedCount: Int = 0
     var totalRemoteCount: Int? = nil
     var lastSyncedAt: Date? = nil
     var usesSyncEndpoint: Bool = false
+    var backfillComplete: Bool = false
+    var backfillPausedUntil: Date? = nil
     var lastError: String? = nil
+
+    var progress: Double? {
+        guard let total = totalRemoteCount, total > 0 else { return nil }
+        return min(1.0, max(0.0, Double(syncedCount) / Double(total)))
+    }
+
+    var isFullySynced: Bool {
+        guard let total = totalRemoteCount, total > 0 else { return backfillComplete }
+        return backfillComplete || syncedCount >= total
+    }
 }
 
 /// Typed navigation destinations used across tabs for instant artist/album/track drill-downs.

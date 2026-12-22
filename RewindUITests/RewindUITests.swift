@@ -1,13 +1,10 @@
 import XCTest
 
-/// End-to-end smoke tests driven through the Demo Library, so they need no server or account.
-///
-/// These exist mainly to guard two things that unit tests cannot see:
-/// 1. Liquid Glass controls actually receive taps (a misplaced `.glassEffect` silently eats them).
-/// 2. Every paged section really pages, and its pager is reachable and labelled for VoiceOver.
-///
-/// Run with:
-/// `xcodebuild test -project Rewind.xcodeproj -scheme RewindUITests -destination "platform=iOS Simulator,name=iPhone 15 Pro"`
+/// End-to-end UI smoke tests driven through the Demo Library, verifying:
+/// 1. Family-style opaque tab dock, sliding controls, floating filter/sort/date trays, and tactile pills all respond.
+/// 2. Every paged section pages cleanly and preserves accessibility labels.
+/// 3. Spilled-tape cassette pull-to-refresh reveals, winds, and finishes smoothly.
+/// 4. System accessibility hit-region audit finds zero undersized (<44pt) controls across all tabs.
 final class RewindUITests: XCTestCase {
     private var app: XCUIApplication!
 
@@ -18,14 +15,21 @@ final class RewindUITests: XCTestCase {
         enterDemoLibraryIfNeeded()
     }
 
-    // MARK: - Overview
+    // MARK: - Overview & Cassette Pull-to-Refresh
 
-    func testOverviewRangeSwitcherAndPagedRankings() throws {
+    func testOverviewRangeSwitcherCassettePullAndPagedRankings() throws {
         let allTime = app.buttons["All time"]
         XCTAssertTrue(allTime.waitForExistence(timeout: 10))
         allTime.tap()
-        XCTAssertTrue(allTime.isSelected, "Tapping a glass range pill must select it")
+        XCTAssertTrue(allTime.isSelected, "Tapping a sliding range segment must select it")
         snap("overview-top")
+
+        // Pull down past threshold to trigger the spilled-tape cassette refresh and capture it mid-wind!
+        let topStart = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.28))
+        let pullDown = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.68))
+        topStart.press(forDuration: 0.05, thenDragTo: pullDown)
+        snap("overview-cassette-winding")
+        sleep(1)
 
         let next = app.buttons["Next tracks"]
         scroll(to: next)
@@ -52,13 +56,12 @@ final class RewindUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Radiohead"].waitForExistence(timeout: 5))
         snap("artist-top")
 
-        // Year filter: bars are buttons labelled with the year.
         let year = String(Calendar.current.component(.year, from: Date()))
         let yearBar = app.buttons[year]
         XCTAssertTrue(yearBar.waitForExistence(timeout: 3))
         yearBar.tap()
         let allYears = app.buttons["Show all years"]
-        XCTAssertTrue(allYears.waitForExistence(timeout: 3), "Selecting a year reveals the reset tag")
+        XCTAssertTrue(allYears.waitForExistence(timeout: 3), "Selecting a year reveals the reset pill")
         snap("artist-year-selected")
         allYears.tap()
         XCTAssertTrue(allYears.waitForNonExistence(timeout: 3))
@@ -70,14 +73,12 @@ final class RewindUITests: XCTestCase {
         XCTAssertTrue(element(labelBeginsWith: "Plays 11 to").waitForExistence(timeout: 3))
         snap("artist-recent-page-2")
 
-        // Album tile → album page (zoom transition).
         let tile = element(labelBeginsWith: "In Rainbows by")
         scroll(to: tile, direction: .down)
         tile.tap()
         XCTAssertTrue(app.navigationBars["In Rainbows"].waitForExistence(timeout: 5))
         snap("album-top")
 
-        // Album → track.
         let firstTrack = element(labelBeginsWith: "Number 1, ")
         scroll(to: firstTrack)
         firstTrack.tap()
@@ -85,51 +86,61 @@ final class RewindUITests: XCTestCase {
         snap("track-top")
     }
 
-    // MARK: - Library
+    // MARK: - Library & Floating Filter Trays
 
-    func testLibrarySegmentsSortMenuAndPaging() throws {
-        app.tabBars.buttons["Library"].tap()
+    func testLibrarySegmentsFilterTraysAndPaging() throws {
+        tapTab("library")
         let tracksSegment = app.buttons["Tracks"]
         XCTAssertTrue(tracksSegment.waitForExistence(timeout: 5))
         snap("library-artists")
 
         tracksSegment.tap()
-        XCTAssertTrue(tracksSegment.isSelected, "Tapping a glass segment must select it")
+        XCTAssertTrue(tracksSegment.isSelected)
         let next = app.buttons["Next tracks"]
         scroll(to: next)
         next.tap()
         XCTAssertTrue(element(labelBeginsWith: "Tracks 11 to").waitForExistence(timeout: 3))
         snap("library-tracks-page-2")
 
-        // Sort menu pill opens and applies.
+        // Open Sort Family Tray and select A–Z.
         let sort = app.buttons["Sort order"]
         scroll(to: sort, direction: .down)
         sort.tap()
         let alphabetical = app.buttons["A–Z"]
-        XCTAssertTrue(alphabetical.waitForExistence(timeout: 3), "Glass menu pill must open its menu")
+        XCTAssertTrue(alphabetical.waitForExistence(timeout: 3), "Sort pill must open the Family Sort Tray")
+        snap("library-sort-tray")
         alphabetical.tap()
         XCTAssertTrue(app.buttons["Sort order"].waitForExistence(timeout: 3))
         XCTAssertEqual(app.buttons["Sort order"].value as? String, "A–Z")
 
+        // Open Range Family Tray and select Last 30 days.
+        let rangePill = app.buttons["Time range"]
+        rangePill.tap()
+        let days30 = app.buttons["Last 30 days"]
+        XCTAssertTrue(days30.waitForExistence(timeout: 3), "Range pill must open the Family Range Tray")
+        snap("library-range-tray")
+        days30.tap()
+        XCTAssertEqual(app.buttons["Time range"].value as? String, "Last 30 days")
+
         let albumsSegment = app.buttons["Albums"]
-        scroll(to: albumsSegment, direction: .down)
         albumsSegment.tap()
         XCTAssertTrue(albumsSegment.isSelected)
         snap("library-albums")
     }
 
-    // MARK: - History
+    // MARK: - History & Unified Date Tray
 
-    func testHistoryFiltersAndReset() throws {
-        app.tabBars.buttons["History"].tap()
-        let yearPill = app.buttons["Year"]
-        XCTAssertTrue(yearPill.waitForExistence(timeout: 5))
+    func testHistoryDateTrayFiltersAndReset() throws {
+        tapTab("history")
+        let datePill = app.buttons["Date filter"]
+        XCTAssertTrue(datePill.waitForExistence(timeout: 5))
         snap("history-top")
 
-        yearPill.tap()
+        datePill.tap()
         let year = String(Calendar.current.component(.year, from: Date()))
         let yearOption = app.buttons[year]
-        XCTAssertTrue(yearOption.waitForExistence(timeout: 3), "Year menu pill must open its menu")
+        XCTAssertTrue(yearOption.waitForExistence(timeout: 3), "Date pill must open the Family Date Tray")
+        snap("history-date-tray")
         yearOption.tap()
 
         let reset = app.buttons["Reset filters"]
@@ -137,9 +148,9 @@ final class RewindUITests: XCTestCase {
         let earlier = app.buttons["Earlier"]
         XCTAssertTrue(earlier.waitForExistence(timeout: 3))
         earlier.tap()
-        XCTAssertEqual(app.buttons["Year"].value as? String, String((Int(year) ?? 0) - 1))
+        XCTAssertEqual(app.buttons["Date filter"].value as? String, String((Int(year) ?? 0) - 1))
         app.buttons["Later"].tap()
-        XCTAssertEqual(app.buttons["Year"].value as? String, year)
+        XCTAssertEqual(app.buttons["Date filter"].value as? String, year)
         snap("history-filtered")
 
         reset.tap()
@@ -149,7 +160,7 @@ final class RewindUITests: XCTestCase {
     // MARK: - Search & Settings
 
     func testSearchShowsGroupedPagedResults() throws {
-        app.tabBars.buttons["Search"].tap()
+        tapTab("search")
         let field = app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         snap("search-empty")
@@ -160,25 +171,33 @@ final class RewindUITests: XCTestCase {
     }
 
     func testSettingsRenders() throws {
-        app.tabBars.buttons["Settings"].tap()
+        tapTab("settings")
         XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
         snap("settings-top")
     }
 
-    // MARK: - Hit-target audit
+    // MARK: - Hit-target Accessibility Audit
 
-    /// Uses the system accessibility audit to flag any control whose hit region is too small.
     func testHitRegionsOnMainScreens() throws {
         try auditHitRegions(screen: "Overview")
-        app.tabBars.buttons["Library"].tap()
+        tapTab("library")
         XCTAssertTrue(app.buttons["Sort order"].waitForExistence(timeout: 5))
         try auditHitRegions(screen: "Library")
-        app.tabBars.buttons["History"].tap()
-        XCTAssertTrue(app.buttons["Year"].waitForExistence(timeout: 5))
+        tapTab("history")
+        XCTAssertTrue(app.buttons["Date filter"].waitForExistence(timeout: 5))
         try auditHitRegions(screen: "History")
+        tapTab("settings")
+        XCTAssertTrue(app.navigationBars["Settings"].waitForExistence(timeout: 5))
+        try auditHitRegions(screen: "Settings")
     }
 
     // MARK: - Helpers
+
+    private func tapTab(_ id: String) {
+        let tab = app.buttons["tab-\(id)"]
+        XCTAssertTrue(tab.waitForExistence(timeout: 5), "Tab '\(id)' must exist in the bottom dock")
+        tab.tap()
+    }
 
     private func auditHitRegions(screen: String) throws {
         var findings: [String] = []
@@ -188,7 +207,7 @@ final class RewindUITests: XCTestCase {
             findings.append(
                 "\(screen): \(issue.compactDescription) — \(element?.label ?? "?") [\(Int(frame.width))×\(Int(frame.height))]"
             )
-            return true // Collected below so one run reports every offender.
+            return true
         }
         let report = XCTAttachment(string: findings.isEmpty ? "No hit-region issues" : findings.joined(separator: "\n"))
         report.name = "hit-regions-\(screen)"
@@ -198,11 +217,12 @@ final class RewindUITests: XCTestCase {
     }
 
     private func enterDemoLibraryIfNeeded() {
-        let demo = app.buttons["EXPLORE DEMO LIBRARY"]
+        let demo = app.buttons["Explore Demo Library"]
         if demo.waitForExistence(timeout: 3) {
+            snap("onboarding-setup")
             demo.tap()
         }
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 10), "App should land on the tab shell")
+        XCTAssertTrue(app.buttons["tab-overview"].waitForExistence(timeout: 10), "App should land on the main dock")
     }
 
     private func element(labelBeginsWith prefix: String) -> XCUIElement {
@@ -213,9 +233,6 @@ final class RewindUITests: XCTestCase {
 
     private enum ScrollDirection { case up, down }
 
-    /// Drags the content in short, momentum-free steps until `element` sits fully inside the
-    /// area between the navigation bar and the tab bar. `isHittable` alone is not enough: it is
-    /// also true for content sliding under the translucent bars, where a tap lands on the bar.
     private func scroll(to element: XCUIElement, direction: ScrollDirection = .up, maxDrags: Int = 30) {
         var drags = 0
         while !isComfortablyVisible(element) && drags < maxDrags {
@@ -224,15 +241,19 @@ final class RewindUITests: XCTestCase {
             from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.1)
             drags += 1
         }
-        XCTAssertTrue(isComfortablyVisible(element), "Could not scroll to \(element)")
+        let window = app.windows.firstMatch.frame
+        let safe = CGRect(x: 0, y: 105, width: window.width, height: window.height - 105 - 96)
+        XCTAssertTrue(
+            isComfortablyVisible(element),
+            "Could not scroll to \(element) — exists=\(element.exists) hittable=\(element.isHittable) frame=\(element.frame) safe=\(safe)"
+        )
     }
 
     private func isComfortablyVisible(_ element: XCUIElement) -> Bool {
         guard element.exists, element.isHittable else { return false }
         let window = app.windows.firstMatch.frame
-        let safe = CGRect(x: 0, y: 120, width: window.width, height: window.height - 120 - 110)
+        let safe = CGRect(x: 0, y: 105, width: window.width, height: window.height - 105 - 96)
         let frame = element.frame
-        // Tall elements (album tiles) only need their centre in the clear.
         return safe.contains(CGPoint(x: frame.midX, y: frame.midY))
             && (frame.height > safe.height / 3 || safe.contains(frame))
     }

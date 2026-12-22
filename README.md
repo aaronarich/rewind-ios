@@ -1,52 +1,47 @@
 # Rewind for iOS
 
-A native SwiftUI companion app for [Rewind](https://github.com/aaronarich/rewind), a self-hosted music listening history and scrobbler. It mirrors your Rewind library onto the phone, browses it offline, and scrobbles Apple Music plays back to your server.
+A native SwiftUI companion app for [Rewind](https://github.com/aaronarich/rewind), a self-hosted music listening history and scrobbler. It automatically mirrors your entire Rewind database onto the phone, browses it offline, and scrobbles Apple Music plays back to your server.
 
-The app follows the Rewind web design: Space Grotesk and Space Mono type, a primary-colour palette where each section has its own colour, 1px editorial rules, and the 4×4 Bayer colour dither on artwork. Navigation chrome uses iOS 26 Liquid Glass.
+The app pairs Rewind's signature 4×4 Bayer color-dithered artwork and playful cassette whimsy with a warm, tactile, Family.co-inspired interface: alabaster/obsidian canvases, crisp floating cards, Ether Blue / Signal Coral / Mint Emerald / Honey Gold section accents, sliding segmented controls, and dynamic bottom trays.
 
 ## Features
 
 **Browse**
 
-- **Overview** — scrobbles, artists, tracks, and listening time for `7D / 30D / 90D / 365D / ALL`, with top artists, tracks, albums, and recent plays.
-- **Library** — artists, albums, and tracks, filterable by range and sortable by plays, name, or recency.
-- **History** — every scrobble, filterable by year, month, and day with earlier/later stepping, plus text filtering.
-- **Artist, album, and track pages** — totals, a plays-by-year chart (tap a year on an artist page to filter it), top tracks, albums, and every play.
+- **Overview** — scrobbles, artists, tracks, and listening time for `7D / 30D / 90D / 365D / All`, with color-coded cards for top artists, tracks, albums, and recent plays.
+- **Library** — artists, albums, and tracks with tactile filter & sort trays (`Most played`, `Recent`, `A–Z`) across every time range.
+- **History** — your full listening archive with keyset scrolling, instant FTS5 filtering, and a unified Year / Month / Day date picker tray with Earlier/Later stepping.
+- **Artist, album, and track pages** — totals, an interactive plays-by-year bar chart (tap a year on an artist page to filter it), top tracks, albums, and every play.
 - **Search** — instant offline search across artists, albums, tracks, and scrobbles using SQLite FTS5.
 
-**Sync and tracking**
+**Automatic full incremental sync & tracking**
 
-- Mirrors listening history into an on-device SQLite database. Works against a stock Rewind server and switches to faster cursor sync when the optional [backend patch](backend-patch/README.md) is installed.
-- Scrobbles Apple Music plays on-device (media library play-count diffing plus MusicKit recently-played) and submits them to Rewind's ListenBrainz-compatible endpoint. Plays are queued offline and flushed in the background.
-- Shows live Spotify Now Playing while the app is in the foreground. Spotify scrobbling itself stays on Rewind's server-side poller, because iOS suspends background apps.
+- **Full database mirroring (no 4,000-track ceiling)** — foreground sync catches up all new plays immediately, while an automatic rate-limit-aware background backfill incrementally mirrors 100% of your web history into SQLite. Works against a stock Rewind server (`/api/users/{username}/recent` with page-drift compensation and `429 Retry-After` pacing) and automatically accelerates when the optional [backend patch](backend-patch/README.md) (`/api/sync/listens`) is installed. Continues automatically via iOS `BGAppRefreshTask` and `BGProcessingTask`.
+- **Apple Music on-device scrobbling** — combines `MPMediaLibrary` play-count diffing with MusicKit recently-played catalog streams, queuing offline and flushing to `POST /1/submit-listens`.
+- **Foreground Spotify Live Now Playing** — uses native `SpotifyiOS` App Remote (if linked) or PKCE Web API while open, leaving background scrobbling to your Rewind server's poller.
 
-**Interface**
+**Interface & Whimsy**
 
-- Long lists are paged ten at a time. Reports are downloaded and cached whole, then paged on the device, so moving between pages is instant and works offline.
-- Every control has at least a 44pt touch target, supports Dynamic Type, and is labelled for VoiceOver. Motion respects Reduce Motion.
-- Now Playing shows a cassette walking along the track. The cover crumbles into pixels and rebuilds when the song changes; hold and drag on it to rub away the dither.
-- New scrobbles land in the list with a puff of pixels, and round-number totals set off confetti. These effects are off when Reduce Motion is on.
-- Hold the logo on Overview to rewind to the top. Tap it five times for Game Boy colours.
-- Loading states use a dither motif that matches the artwork: a 4×4 block that fills in Bayer order, and a dithered sweep bar for background refreshes.
-- Album tiles zoom into their album page; paged sections slide in the direction you are paging.
+- **Spilled-tape cassette pull-to-refresh** — pulling down reveals a pixel-art cassette inspired by Rewind's web 404 page and unspools its magnetic tape 1:1 with your drag; releasing winds the trembling ribbon back into the thickening left reel while syncing, flips the label to `SIDE A`, and plays a joyful hop when complete.
+- **Playful, accessible controls** — warm tactile cards, spring-press buttons, fluid sliding segmented controls, dynamic floating bottom trays (replacing nested dropdowns), and interactive dot/pill pagination with a tap-to-jump page tray.
+- **Every control meets accessibility standards** — >=44×44pt hit targets, >=4.5:1 WCAG AA contrast across light and dark themes, Dynamic Type scaling, VoiceOver labels, and full Reduce Motion support.
+- **More Rewind whimsy** — walking cassette playhead that hops on tap, crumbling Bayer covers on track change, finger flashlight to peek through the dither, pixel dust puffs for newly landed scrobbles, round-number scrobble confetti, hold-the-logo-to-rewind-to-top with VHS tracking static, 5-tap Game Boy color mode, and radial Bayer pixel flood on theme switches.
 
 ## Requirements
 
 - Xcode 26 or later
 - iOS 26.0 or later
-- No package dependencies (the app links the system `libsqlite3`)
+- No external Swift Package dependencies (links system `libsqlite3`)
 
 ## Getting started
 
 1. Open `Rewind.xcodeproj` in Xcode.
 2. Select the `Rewind` scheme and run it on a simulator or device.
-3. On first launch, enter your Rewind server URL, username, and an optional API token (Rewind → Settings → API Tokens). Or tap **Explore Demo Library** to try the app with sample data and no server.
-
-An API token is only needed for scrobbling Apple Music plays and deleting scrobbles. Browsing uses Rewind's public endpoints.
+3. Enter your Rewind server URL, username, and optional API token (Rewind → Settings → API Tokens), or tap **Explore Demo Library** to try the app with sample data.
 
 ## Tests
 
-Unit tests (Swift Testing) cover the SQLite mirror, sync engine, Apple Music diffing, formatting, and pagination:
+Unit tests (Swift Testing) cover the SQLite mirror, fast RFC3339 date parser, full incremental backfill (past 4,000 tracks, page drift, 429 pacing), Apple Music diffing, cassette tape model, WCAG contrast, and pagination:
 
 ```bash
 xcodebuild test \
@@ -56,7 +51,7 @@ xcodebuild test \
   CODE_SIGNING_ALLOWED=NO
 ```
 
-UI tests drive the Demo Library end to end. They check that the glass controls respond to taps, that every paged section pages, that the year filter, menus, search, and album transition work, and they run the system accessibility audit for undersized hit regions:
+UI tests drive the Demo Library end to end—testing sliding controls, floating filter/sort/date trays, cassette pull-to-refresh, pagination, search, settings, and running the system hit-region accessibility audit:
 
 ```bash
 xcodebuild test \
@@ -64,39 +59,3 @@ xcodebuild test \
   -scheme RewindUITests \
   -destination "platform=iOS Simulator,name=iPhone 15 Pro"
 ```
-
-## Project layout
-
-| Path | Contents |
-| --- | --- |
-| `Rewind/App/` | App entry point, dependency container, tab shell |
-| `Rewind/Theme/` | Colours, type scale, layout metrics, shared controls, loading indicators, dither renderer |
-| `Rewind/Models/` | Domain models and API response types |
-| `Rewind/Whimsy/` | Pixel effects: playhead, crumbling covers, confetti, theme wipe |
-| `Rewind/Storage/` | SQLite wrapper and mirror, Keychain, artwork cache |
-| `Rewind/Networking/` | HTTP client and sync engine |
-| `Rewind/Tracking/` | Apple Music scrobbler, Spotify Now Playing |
-| `Rewind/Features/` | Screens, grouped by feature |
-| `RewindTests/` | Unit tests |
-| `RewindUITests/` | UI tests |
-| `backend-patch/` | Optional server patch for cursor sync and authenticated delete |
-
-[`AGENTS.md`](AGENTS.md) documents the design system rules, data and caching invariants, and device build commands for contributors and coding agents.
-
-## Optional setup
-
-### Native Spotify App Remote
-
-Out of the box the app uses Spotify's Web API with PKCE for foreground Now Playing. To use Spotify's native SDK instead:
-
-1. Download `SpotifyiOS.xcframework` from the [Spotify iOS SDK](https://github.com/spotify/ios-sdk) releases and add it to the `Rewind` target under **Frameworks, Libraries, and Embedded Content**.
-2. Register `rewind-ios://spotify-callback` as a redirect URI for your app in the Spotify Developer Dashboard.
-3. Enter your Spotify Client ID in the app under **Settings → Spotify**.
-
-### Faster sync on your server
-
-[`backend-patch/README.md`](backend-patch/README.md) describes a two-endpoint patch for Rewind that adds cursor-based sync and authenticated scrobble deletion.
-
-## Licences
-
-Space Grotesk and Space Mono are bundled under the SIL Open Font License.

@@ -19,6 +19,10 @@ final class AppContainer {
     let nowPlaying: NowPlayingCoordinator
     let whimsy = Whimsy()
 
+    private var foregroundSyncLoop: Task<Void, Never>?
+    private var pendingTrackSyncTask: Task<Void, Never>?
+    private var lastForegroundEntryAt: Date = .distantPast
+
     var serverURLString: String {
         didSet { UserDefaults.standard.set(serverURLString, forKey: "rewind_server_url") }
     }
@@ -146,6 +150,9 @@ final class AppContainer {
             appleMusic: apple,
             spotifyRemote: spotify
         )
+        self.nowPlaying.onTrackTransition = { [weak self] in
+            self?.scheduleTrackTransitionSync()
+        }
     }
 
     func connectAccount(serverURL: String, username: String, apiToken: String?) async throws {
@@ -204,6 +211,8 @@ final class AppContainer {
     }
 
     func enterDemoMode() async {
+        syncEngine.cancelBackgroundBackfill()
+        stopForegroundSyncLoop()
         try? await database.clearLibrary()
         try? await database.seedDemoLibrary()
         isDemoMode = true
@@ -213,6 +222,8 @@ final class AppContainer {
     }
 
     func signOut() async {
+        syncEngine.cancelBackgroundBackfill()
+        stopForegroundSyncLoop()
         nowPlaying.stopPolling()
         spotifyTracker.disconnect(clearCredentials: true)
         keychain.delete(.rewindAPIToken)
@@ -222,17 +233,20 @@ final class AppContainer {
         await syncEngine.refreshLocalCounters()
     }
 
-    func syncNow(fullResync: Bool = false) async {
+    func syncNow(fullResync: Bool = false, wipeLocalFirst: Bool = false) async {
         guard !isDemoMode, !username.isEmpty else {
             await syncEngine.refreshLocalCounters()
             return
         }
         if appleMusicScrobbler.isEnabled {
-            _ = await appleMusicScrobbler.scanForNewPlays()
+            _ = await appleMusicScrobbler.scanForNewPlays(force: fullResync)
         }
-        await syncEngine.sync(username: username, hasAPIToken: hasAPIToken, fullResync: fullResync)
-        // A milestone passed in the background is left for the next sync someone is there to see. The first sync can
-        // finish while the app is still launching, which counts as being there.
+        await syncEngine.sync(
+            username: username,
+            hasAPIToken: hasAPIToken,
+            fullResync: fullResync,
+            wipeLocalFirst: wipeLocalFirst
+        )
         if syncEngine.status.lastError == nil,
            let total = syncEngine.status.totalRemoteCount,
            UIApplication.shared.applicationState != .background
@@ -242,16 +256,75 @@ final class AppContainer {
     }
 
     func handleForegroundEntry() async {
+        // Deduplicate cold-launch `.task` and `.onChange(of: scenePhase)` firing back-to-back.
+        guard Date.now.timeIntervalSince(lastForegroundEntryAt) > 1.5 else { return }
+        lastForegroundEntryAt = .now
+
         await syncEngine.refreshLocalCounters()
         guard isConfigured, !isDemoMode else { return }
         spotifyTracker.handleSceneBecameActive()
         nowPlaying.startForegroundPolling(username: username, hasAPIToken: hasAPIToken)
+        startForegroundSyncLoop()
         await syncNow(fullResync: false)
+        Task.detached(priority: .utility) { [artworkCache] in
+            await artworkCache.pruneDiskCacheIfNeeded()
+        }
     }
 
     func handleBackgroundEntry() {
+        stopForegroundSyncLoop()
+        pendingTrackSyncTask?.cancel()
+        pendingTrackSyncTask = nil
+        syncEngine.cancelBackgroundBackfill()
         nowPlaying.stopPolling()
         spotifyTracker.handleSceneLeftForeground()
+    }
+
+    /// Runs a bounded sync + backfill chunk inside iOS background refresh/processing tasks.
+    func runBackgroundSync(maxBackfillRequests: Int) async {
+        guard isConfigured, !isDemoMode, !username.isEmpty else { return }
+        if appleMusicScrobbler.isEnabled {
+            _ = await appleMusicScrobbler.scanForNewPlays()
+        }
+        await syncEngine.sync(
+            username: username,
+            hasAPIToken: hasAPIToken,
+            fullResync: false,
+            autoBackfill: false
+        )
+        _ = await syncEngine.runIncrementalBackfillBatch(
+            username: username,
+            hasAPIToken: hasAPIToken,
+            maxRequests: maxBackfillRequests,
+            respectRateLimitWait: false
+        )
+    }
+
+    private func startForegroundSyncLoop() {
+        stopForegroundSyncLoop()
+        foregroundSyncLoop = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(5 * 60))
+                guard !Task.isCancelled, let self, self.isConfigured, !self.isDemoMode else { return }
+                await self.syncNow(fullResync: false)
+            }
+        }
+    }
+
+    private func stopForegroundSyncLoop() {
+        foregroundSyncLoop?.cancel()
+        foregroundSyncLoop = nil
+    }
+
+    /// Waits briefly after a track changes so Rewind's server poller records the finished listen,
+    /// then pulls it cleanly into the local SQLite mirror.
+    private func scheduleTrackTransitionSync() {
+        pendingTrackSyncTask?.cancel()
+        pendingTrackSyncTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(12))
+            guard !Task.isCancelled, let self, self.isConfigured, !self.isDemoMode else { return }
+            await self.syncNow(fullResync: false)
+        }
     }
 
     func deleteListen(_ listen: Listen) async {

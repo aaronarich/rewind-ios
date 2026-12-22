@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Onboarding & server connection view styled in Rewind's editorial aesthetic.
+/// Playful, tactile Family.co-inspired onboarding screen with an interactive mini cassette
+/// hero, warm rounded inputs, and crisp pill CTAs (zero Liquid Glass).
 struct SetupView: View {
     @Environment(AppContainer.self) private var container
     @State private var serverURL: String = AppContainer.defaultServerURL
@@ -8,123 +9,125 @@ struct SetupView: View {
     @State private var apiToken: String = ""
     @State private var isConnecting = false
     @State private var errorMessage: String?
+    @State private var cassetteWound: Double = 0.25
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 0) {
-                // Header band
-                HStack(spacing: 12) {
-                    BrandMark(size: .lg)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("REWIND")
-                            .font(RewindFont.mono(16, bold: true, relativeTo: .headline))
-                            .tracking(1.6)
-                            .foregroundStyle(RewindColor.ink)
-                        Text("Native iOS Companion")
-                            .font(RewindFont.caption)
-                            .foregroundStyle(RewindColor.inkMuted)
-                    }
-                }
-                .padding(20)
-
-                EditorialRule()
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("CONNECT YOUR INSTANCE")
-                        .font(RewindFont.monoLabelBold)
-                        .foregroundStyle(RewindColor.accent)
-                    Text("Fast offline browsing & native scrobbling")
-                        .font(RewindFont.displayTitle)
-                        .foregroundStyle(RewindColor.ink)
-                    Text("Mirrors your Rewind listening history into an on-device SQLite + FTS5 cache and pushes Apple Music plays straight to /1/submit-listens.")
-                        .font(RewindFont.body)
-                        .foregroundStyle(RewindColor.inkMuted)
-                }
-                .padding(20)
-
-                EditorialRule()
-
-                VStack(alignment: .leading, spacing: 18) {
-                    fieldGroup(
-                        label: "SERVER URL",
-                        hint: "Your self-hosted Rewind URL"
-                    ) {
-                        TextField("https://rewind.aarich.dev", text: $serverURL)
-                            .keyboardType(.URL)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(RewindFont.monoMetric)
-                    }
-
-                    fieldGroup(
-                        label: "USERNAME",
-                        hint: "Optional if you provide an API token below"
-                    ) {
-                        TextField("aaron", text: $username)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(RewindFont.monoMetric)
-                    }
-
-                    fieldGroup(
-                        label: "API TOKEN (RECOMMENDED)",
-                        hint: "Create one in Rewind → Settings → API Tokens for Apple Music scrobbling & incremental sync"
-                    ) {
-                        SecureField("ListenBrainz / Rewind token", text: $apiToken)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .font(RewindFont.monoMetric)
-                    }
-
-                    if let errorMessage {
-                        Text(errorMessage)
-                            .font(RewindFont.caption)
-                            .foregroundStyle(RewindColor.danger)
-                            .padding(12)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(RewindColor.danger.opacity(0.08))
-                            .overlay(Rectangle().strokeBorder(RewindColor.danger, lineWidth: 1))
-                    }
-
-                    VStack(spacing: 12) {
-                        Button {
-                            dismissKeyboard()
-                            Task { await connect() }
-                        } label: {
-                            HStack(spacing: 8) {
-                                if isConnecting {
-                                    DitherLoader(size: 16, tint: .white)
-                                }
-                                Text(isConnecting ? "CONNECTING…" : "CONNECT & SYNC")
-                                    .font(RewindFont.monoLabelBold)
-                                    .tracking(0.8)
+            VStack(alignment: .leading, spacing: RewindMetrics.sectionSpacing) {
+                // Playful Brand & Cassette Hero Card
+                FamilyCard(padding: 20) {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 12) {
+                            BrandMark(size: .lg)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Rewind")
+                                    .font(RewindFont.displayTitle)
+                                    .foregroundStyle(RewindColor.ink)
+                                Text("Your personal listening archive")
+                                    .font(RewindFont.caption)
+                                    .foregroundStyle(RewindColor.inkMuted)
                             }
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                            Spacer()
+                            Button {
+                                withAnimation(.spring(response: 0.45, dampingFraction: 0.72)) {
+                                    cassetteWound = cassetteWound >= 0.99 ? 0.15 : 1.0
+                                }
+                            } label: {
+                                CassetteTapeArtwork(
+                                    wound: cassetteWound,
+                                    angle: cassetteWound * 6.0,
+                                    isWinding: false,
+                                    clock: 0,
+                                    shellColor: RewindColor.brand,
+                                    pixelSize: 0.65
+                                )
+                            }
+                            .buttonStyle(TactilePressStyle(scale: 0.94))
+                            .accessibilityLabel("Playful cassette tape")
+                            .accessibilityHint("Tap to wind or unspool the tape")
                         }
-                        .buttonStyle(.glassProminent)
-                        .tint(RewindColor.brand)
-                        .controlSize(.large)
-                        .disabled(isConnecting)
 
-                        Button {
-                            dismissKeyboard()
-                            Task { await container.enterDemoMode() }
-                        } label: {
-                            Text("EXPLORE DEMO LIBRARY")
-                                .font(RewindFont.monoLabelBold)
-                                .foregroundStyle(RewindColor.ink)
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 6)
-                        }
-                        .buttonStyle(.glass)
-                        .controlSize(.large)
-                        .disabled(isConnecting)
+                        Text("Connect your Rewind server to automatically mirror your entire listening history into a fast offline SQLite library and scrobble Apple Music plays.")
+                            .font(RewindFont.body)
+                            .foregroundStyle(RewindColor.inkMuted)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
-                    .padding(.top, 8)
                 }
-                .padding(20)
+
+                // Connection Form Card
+                FamilyCard(padding: 20) {
+                    VStack(alignment: .leading, spacing: 16) {
+                        fieldGroup(
+                            label: "Server URL",
+                            hint: "Your self-hosted Rewind instance"
+                        ) {
+                            TextField("https://rewind.aarich.dev", text: $serverURL)
+                                .keyboardType(.URL)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(RewindFont.monoMetric)
+                        }
+
+                        fieldGroup(
+                            label: "Username",
+                            hint: "Optional if you provide an API token below"
+                        ) {
+                            TextField("aaron", text: $username)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(RewindFont.monoMetric)
+                        }
+
+                        fieldGroup(
+                            label: "API Token (recommended)",
+                            hint: "Create one in Rewind → Settings → API Tokens for Apple Music scrobbling and faster sync"
+                        ) {
+                            SecureField("ListenBrainz / Rewind token", text: $apiToken)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                                .font(RewindFont.monoMetric)
+                        }
+
+                        if let errorMessage {
+                            Text(errorMessage)
+                                .font(RewindFont.caption)
+                                .foregroundStyle(RewindColor.danger)
+                                .padding(12)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(
+                                    RewindColor.danger.opacity(0.09),
+                                    in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                )
+                        }
+
+                        VStack(spacing: 10) {
+                            FamilyButton(
+                                title: isConnecting ? "Connecting…" : "Connect & Sync",
+                                systemImage: "arrow.right",
+                                variant: .primary,
+                                isBusy: isConnecting
+                            ) {
+                                dismissKeyboard()
+                                Task { await connect() }
+                            }
+
+                            FamilyButton(
+                                title: "Explore Demo Library",
+                                systemImage: "sparkles",
+                                variant: .secondary,
+                                isEnabled: !isConnecting
+                            ) {
+                                dismissKeyboard()
+                                Task { await container.enterDemoMode() }
+                            }
+                            .accessibilityLabel("Explore Demo Library")
+                        }
+                        .padding(.top, 4)
+                    }
+                }
             }
+            .padding(.horizontal, RewindMetrics.gutter)
+            .padding(.vertical, 20)
         }
         .scrollDismissesKeyboard(.interactively)
         .background(RewindColor.paper)
@@ -145,13 +148,16 @@ struct SetupView: View {
     ) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(label)
-                .font(RewindFont.monoLabelBold)
+                .font(RewindFont.pillLabel)
                 .foregroundStyle(RewindColor.ink)
             content()
-                .padding(.horizontal, 12)
-                .frame(minHeight: RewindMetrics.minTapTarget)
-                .background(RewindColor.surface)
-                .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
+                .padding(.horizontal, 14)
+                .frame(minHeight: 48)
+                .background(RewindColor.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
+                        .strokeBorder(RewindColor.rule, lineWidth: 1)
+                )
             Text(hint)
                 .font(RewindFont.caption)
                 .foregroundStyle(RewindColor.inkSubtle)

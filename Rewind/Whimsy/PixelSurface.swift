@@ -8,11 +8,11 @@ struct PixelCanvas {
     let isDark: Bool
     var pixels: [UInt32]
 
-    init(columns: Int, rows: Int, isDark: Bool) {
+    init(columns: Int, rows: Int, isDark: Bool, pixels: [UInt32]? = nil) {
         self.columns = columns
         self.rows = rows
         self.isDark = isDark
-        pixels = [UInt32](repeating: 0, count: columns * rows)
+        self.pixels = pixels ?? [UInt32](repeating: 0, count: columns * rows)
     }
 
     func contains(_ x: Int, _ y: Int) -> Bool {
@@ -58,6 +58,8 @@ final class PixelSurfaceView: UIView {
     private let picture = CALayer()
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
+    /// Reused across frames so 60–120Hz animations don't churn ~100 KB arrays every frame.
+    private var pixelBuffer: [UInt32] = []
 
     init(animation: any PixelAnimation, grid: PixelSurface.Grid) {
         self.animation = animation
@@ -134,9 +136,25 @@ final class PixelSurfaceView: UIView {
         let elapsed = min(0.05, max(0, now - last))
         last = now
 
-        var canvas = PixelCanvas(columns: columns, rows: rows, isDark: traitCollection.userInterfaceStyle == .dark)
+        let count = columns * rows
+        if pixelBuffer.count != count {
+            pixelBuffer = [UInt32](repeating: 0, count: count)
+        } else {
+            pixelBuffer.withUnsafeMutableBytes { raw in
+                if let base = raw.baseAddress {
+                    memset(base, 0, raw.count)
+                }
+            }
+        }
+        var canvas = PixelCanvas(
+            columns: columns,
+            rows: rows,
+            isDark: traitCollection.userInterfaceStyle == .dark,
+            pixels: pixelBuffer
+        )
         let isMoving = animation.draw(on: &canvas, now: now, elapsed: elapsed)
-        picture.contents = PixelBitmap.image(canvas.pixels, width: columns, height: rows)
+        pixelBuffer = canvas.pixels
+        picture.contents = PixelBitmap.image(pixelBuffer, width: columns, height: rows)
         if !isMoving {
             sleep()
         }

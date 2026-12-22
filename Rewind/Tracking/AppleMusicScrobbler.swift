@@ -271,11 +271,17 @@ final class AppleMusicScrobbler {
         )
     }
 
+    /// Minimum interval between automatic full `MPMediaLibrary` scans to avoid redundant scanning on rapid skips/refreshes.
+    private static let minAutoScanInterval: TimeInterval = 30
+
     /// Scans both `MPMediaLibrary` play counts and MusicKit recently played catalog tracks.
     /// Returns the number of newly queued scrobbles.
     @discardableResult
-    func scanForNewPlays() async -> Int {
+    func scanForNewPlays(force: Bool = false) async -> Int {
         guard isEnabled, authState == .authorized, !isScanning else { return 0 }
+        if !force, let lastScanAt, Date.now.timeIntervalSince(lastScanAt) < Self.minAutoScanInterval {
+            return 0
+        }
         isScanning = true
         lastError = nil
         defer { isScanning = false }

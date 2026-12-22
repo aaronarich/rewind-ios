@@ -28,6 +28,7 @@ struct PlayheadView: View {
     @Environment(AppContainer.self) private var container
     @Environment(\.bandPaint) private var paint
     @State private var hoppedAt = Date.distantPast
+    @State private var isHopping = false
 
     private static let cell: CGFloat = 3
     private static let barRows = 4
@@ -56,7 +57,8 @@ struct PlayheadView: View {
 
     private func walking(_ durationMs: Int64) -> some View {
         // Twelve frames a second suits a creature eleven pixels wide.
-        TimelineView(.animation(minimumInterval: 0.08, paused: track.isPaused && !hops)) { context in
+        // Pause when playback is paused AND no hop animation is currently in flight.
+        TimelineView(.animation(minimumInterval: 0.08, paused: track.isPaused && !isHopping)) { context in
             let elapsed = track.elapsedMs(at: context.date) ?? 0
             VStack(spacing: 6) {
                 Canvas { graphics, size in
@@ -67,7 +69,16 @@ struct PlayheadView: View {
                 }
                 .frame(height: CGFloat(Self.headroom + Self.barRows) * Self.cell)
                 .contentShape(Rectangle())
-                .onTapGesture { hoppedAt = .now }
+                .onTapGesture {
+                    hoppedAt = .now
+                    isHopping = true
+                    Task {
+                        try? await Task.sleep(for: .seconds(Self.hopSeconds + 0.08))
+                        if Date.now.timeIntervalSince(hoppedAt) >= Self.hopSeconds {
+                            isHopping = false
+                        }
+                    }
+                }
                 .allowsHitTesting(hops)
 
                 HStack {

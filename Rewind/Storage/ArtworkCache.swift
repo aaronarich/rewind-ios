@@ -122,6 +122,40 @@ actor ArtworkCache {
 
     // MARK: - Maintenance
 
+    /// Bounded LRU disk cache pruning (~150 MB default) executed lazily off the main thread.
+    func pruneDiskCacheIfNeeded(maxBytes: Int64 = 150 * 1024 * 1024) async {
+        let directoryURL = directoryURL
+        await Task.detached(priority: .utility) {
+            let keys: Set<URLResourceKey> = [.fileSizeKey, .contentAccessDateKey, .contentModificationDateKey]
+            guard let urls = try? FileManager.default.contentsOfDirectory(
+                at: directoryURL,
+                includingPropertiesForKeys: Array(keys),
+                options: [.skipsHiddenFiles]
+            ) else { return }
+
+            var entries: [(url: URL, size: Int64, date: Date)] = []
+            entries.reserveCapacity(urls.count)
+            var totalSize: Int64 = 0
+            for url in urls {
+                guard let vals = try? url.resourceValues(forKeys: keys),
+                      let size = vals.fileSize
+                else { continue }
+                let date = vals.contentAccessDate ?? vals.contentModificationDate ?? .distantPast
+                entries.append((url, Int64(size), date))
+                totalSize += Int64(size)
+            }
+            guard totalSize > maxBytes else { return }
+
+            let targetBytes = Int64(Double(maxBytes) * 0.8)
+            entries.sort { $0.date < $1.date }
+            for entry in entries {
+                guard totalSize > targetBytes else { break }
+                try? FileManager.default.removeItem(at: entry.url)
+                totalSize -= entry.size
+            }
+        }.value
+    }
+
     func clearCache() {
         memoryCache.removeAllObjects()
         try? FileManager.default.removeItem(at: directoryURL)

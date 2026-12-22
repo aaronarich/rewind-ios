@@ -1,6 +1,7 @@
 import SwiftUI
 
-/// Artist drill-down view mirroring `resources/js/pages/Artist.tsx`.
+/// Artist drill-down view with Family.co cards, interactive year chart filtering,
+/// and cassette pull-to-refresh.
 struct ArtistDetailView: View {
     let artistName: String
     @State var selectedYear: Int?
@@ -16,19 +17,21 @@ struct ArtistDetailView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            CassetteRefreshScrollView(
+                onRefresh: { await loadReport(forceRemote: true) },
+                accentColor: BandPaint.red.pop
+            ) {
                 if let report {
                     let pageKey = report.selectedYear.map(String.init) ?? "all"
-                    // The lists still show the previous year until the newly selected one arrives.
                     let isSwitchingYear = report.selectedYear != selectedYear && isRefreshing
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: RewindMetrics.sectionSpacing) {
                         header(report)
 
                         YearBarChartView(
                             years: report.years,
                             selectedYear: selectedYear,
                             onSelectYear: { nextYear in
-                                withAnimation(.snappy(duration: 0.2)) {
+                                withAnimation(.spring(response: 0.3, dampingFraction: 0.82)) {
                                     selectedYear = nextYear
                                 }
                             }
@@ -37,88 +40,94 @@ struct ArtistDetailView: View {
 
                         Group {
                             if !report.tracks.isEmpty {
-                                Group {
-                                    SectionBandHeader(
-                                        title: report.selectedYear.map { "Top tracks in \($0)" } ?? "Top tracks",
-                                        trailingLabel: countLabel(report.tracks.count, "track")
-                                    )
-                                    .id(Section.tracks)
-                                    PagedSection(
-                                        items: report.tracks,
-                                        itemNoun: "tracks",
-                                        onPageChange: { scroll(proxy, to: .tracks) }
-                                    ) { tracks, offset in
-                                        TrackRankingListView(
-                                            artist: report.artistName,
-                                            tracks: tracks,
-                                            showAlbum: true,
-                                            rankOffset: offset,
-                                            peakPlays: report.tracks.first?.plays
+                                FamilyCard {
+                                    VStack(spacing: 0) {
+                                        SectionBandHeader(
+                                            title: report.selectedYear.map { "Top tracks in \($0)" } ?? "Top tracks",
+                                            trailingLabel: countLabel(report.tracks.count, "track")
                                         )
+                                        .id(Section.tracks)
+                                        PagedSection(
+                                            items: report.tracks,
+                                            itemNoun: "tracks",
+                                            onPageChange: { scroll(proxy, to: .tracks) }
+                                        ) { tracks, offset in
+                                            TrackRankingListView(
+                                                artist: report.artistName,
+                                                tracks: tracks,
+                                                showAlbum: true,
+                                                rankOffset: offset,
+                                                peakPlays: report.tracks.first?.plays
+                                            )
+                                        }
+                                        .id("tracks-\(pageKey)")
                                     }
-                                    .id("tracks-\(pageKey)")
-                                    EditorialRule()
                                 }
                                 .band(.green)
                             }
 
                             if !report.albums.isEmpty {
-                                Group {
-                                    SectionBandHeader(
-                                        title: report.selectedYear.map { "Top albums in \($0)" } ?? "Top albums",
-                                        trailingLabel: countLabel(report.albums.count, "album")
-                                    )
-                                    .id(Section.albums)
-                                    PagedSection(
-                                        items: report.albums,
-                                        itemNoun: "albums",
-                                        onPageChange: { scroll(proxy, to: .albums) }
-                                    ) { albums, offset in
-                                        AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+                                FamilyCard {
+                                    VStack(spacing: 0) {
+                                        SectionBandHeader(
+                                            title: report.selectedYear.map { "Top albums in \($0)" } ?? "Top albums",
+                                            trailingLabel: countLabel(report.albums.count, "album")
+                                        )
+                                        .id(Section.albums)
+                                        PagedSection(
+                                            items: report.albums,
+                                            itemNoun: "albums",
+                                            onPageChange: { scroll(proxy, to: .albums) }
+                                        ) { albums, offset in
+                                            AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+                                        }
+                                        .id("albums-\(pageKey)")
                                     }
-                                    .id("albums-\(pageKey)")
-                                    EditorialRule()
                                 }
                                 .band(.last)
                             }
 
                             if !report.recent.isEmpty {
-                                Group {
-                                    SectionBandHeader(
-                                        title: report.selectedYear.map { "Recent plays in \($0)" } ?? "Recent plays",
-                                        trailingLabel: "Latest \(report.recent.count)"
-                                    )
-                                    .id(Section.recent)
-                                    PagedSection(
-                                        items: report.recent,
-                                        itemNoun: "plays",
-                                        onPageChange: { scroll(proxy, to: .recent) }
-                                    ) { listens, _ in
-                                        ListenListView(listens: listens) { url, title, subtitle in
-                                            lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                                FamilyCard {
+                                    VStack(spacing: 0) {
+                                        SectionBandHeader(
+                                            title: report.selectedYear.map { "Recent plays in \($0)" } ?? "Recent plays",
+                                            trailingLabel: "Latest \(report.recent.count)"
+                                        )
+                                        .id(Section.recent)
+                                        PagedSection(
+                                            items: report.recent,
+                                            itemNoun: "plays",
+                                            onPageChange: { scroll(proxy, to: .recent) }
+                                        ) { listens, _ in
+                                            ListenListView(listens: listens) { url, title, subtitle in
+                                                lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                                            }
                                         }
+                                        .id("recent-\(pageKey)")
                                     }
-                                    .id("recent-\(pageKey)")
-                                    EditorialRule()
                                 }
                                 .band(report.albums.isEmpty ? .last : .lead)
                             }
                         }
-                        .opacity(isSwitchingYear ? 0.35 : 1)
+                        .opacity(isSwitchingYear ? 0.4 : 1)
                         .animation(.easeOut(duration: 0.2), value: isSwitchingYear)
                     }
-                    .padding(.bottom, 32)
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .padding(.top, 8)
+                    .padding(.bottom, 36)
                     .transition(.opacity)
                 } else {
-                    LoadingBand(label: "Loading artist")
-                        .transition(.opacity)
+                    FamilyCard {
+                        LoadingBand(label: "Loading artist")
+                    }
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .padding(.top, 8)
+                    .transition(.opacity)
                 }
             }
         }
         .detailScreen(title: report?.artistName ?? artistName, isRefreshing: isRefreshing, hasContent: report != nil)
-        .refreshable {
-            await loadReport(forceRemote: true)
-        }
         .task(id: "\(artistName)-\(selectedYear.map(String.init) ?? "all")") {
             await loadReport(forceRemote: false)
         }
@@ -128,7 +137,7 @@ struct ArtistDetailView: View {
     }
 
     private func scroll(_ proxy: ScrollViewProxy, to section: Section) {
-        withAnimation(.snappy(duration: 0.3)) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             proxy.scrollTo(section, anchor: .top)
         }
     }
@@ -143,16 +152,12 @@ struct ArtistDetailView: View {
             return
         }
 
-        // 1. Show cached server report immediately if previously opened (0ms offline!).
         if let cached = await container.syncEngine.cachedArtistReport(artist: artistName, year: selectedYear) {
             report = cached
         } else if report == nil {
-            // Instant partial preview from local listens while full server report downloads.
             report = try? await container.database.artistReport(artist: artistName, year: selectedYear)
         }
 
-        // 2. Pull full authoritative artist data from Rewind and cache it locally.
-        // Never overwrite an already-loaded full server report with partial local listens if refresh fails.
         isRefreshing = true
         defer { isRefreshing = false }
         if let remote = await container.syncEngine.fetchAndCacheArtistReport(
@@ -169,30 +174,28 @@ struct ArtistDetailView: View {
 
     private func header(_ report: ArtistReport) -> some View {
         let heroArt = report.albums.first?.artworkURL ?? report.summary.artworkURL
-        return VStack(spacing: 0) {
-            DetailHeader(
-                eyebrow: report.selectedYear.map { "Artist · \($0)" } ?? "Artist",
-                title: report.artistName,
-                artworkURL: heroArt,
-                onTapArtwork: heroArt.map { url in
-                    { lightboxItem = LightboxItem(url: url, title: report.artistName, subtitle: nil) }
+        return FamilyCard {
+            VStack(spacing: 0) {
+                DetailHeader(
+                    eyebrow: report.selectedYear.map { "Artist · \($0)" } ?? "Artist",
+                    title: report.artistName,
+                    artworkURL: heroArt,
+                    onTapArtwork: heroArt.map { url in
+                        { lightboxItem = LightboxItem(url: url, title: report.artistName, subtitle: nil) }
+                    }
+                ) {
+                    DetailMetaText(text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))")
+                    DetailMetaText(text: "Last played \(RewindFormat.shortDate(report.summary.lastPlayedAt))")
                 }
-            ) {
-                DetailMetaText(
-                    text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))"
-                )
-                DetailMetaText(
-                    text: "Last played \(RewindFormat.shortDate(report.summary.lastPlayedAt))"
-                )
-            }
 
-            MetricStrip(items: [
-                .init(label: "Plays", value: report.summary.plays.formatted()),
-                .init(label: "Tracks", value: report.summary.tracks.formatted()),
-                .init(label: "Albums", value: report.summary.albums.formatted()),
-                .init(label: "Time", value: RewindFormat.hours(fromMs: report.summary.listeningMs), accent: true),
-            ])
-            EditorialRule()
+                MetricStrip(items: [
+                    .init(label: "Plays", value: report.summary.plays.formatted()),
+                    .init(label: "Tracks", value: report.summary.tracks.formatted()),
+                    .init(label: "Albums", value: report.summary.albums.formatted()),
+                    .init(label: "Time", value: RewindFormat.hours(fromMs: report.summary.listeningMs), accent: true),
+                ])
+            }
         }
+        .band(.red)
     }
 }

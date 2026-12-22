@@ -159,4 +159,86 @@ struct RewindDatabaseTests {
         try await db.removePendingScrobbles(ids: pending.map(\.id))
         #expect(try await db.pendingScrobbleCount() == 0)
     }
+
+    @Test("Fast RewindDateParser handles UTC, fractional seconds, offsets, SQLite format, and round-trips")
+    func fastDateParserRoundTrip() throws {
+        let utc = try #require(RewindDateParser.parse("2026-12-21T14:30:45Z"))
+        #expect(RewindDateParser.isoString(from: utc) == "2026-12-21T14:30:45Z")
+
+        let frac = try #require(RewindDateParser.parse("2024-02-29T23:59:59.500Z"))
+        #expect(abs(frac.timeIntervalSince1970 - (RewindDateParser.parse("2024-02-29T23:59:59Z")!.timeIntervalSince1970 + 0.5)) < 0.001)
+
+        let offset = try #require(RewindDateParser.parse("2026-06-15T12:00:00+02:00"))
+        #expect(RewindDateParser.isoString(from: offset) == "2026-06-15T10:00:00Z")
+
+        let negativeOffset = try #require(RewindDateParser.parse("2026-06-15T05:00:00-05:00"))
+        #expect(RewindDateParser.isoString(from: negativeOffset) == "2026-06-15T10:00:00Z")
+
+        let sqliteSpace = try #require(RewindDateParser.parse("2026-01-01 00:00:00"))
+        #expect(RewindDateParser.isoString(from: sqliteSpace) == "2026-01-01T00:00:00Z")
+
+        #expect(RewindDateParser.parse("not-a-date") == nil)
+        #expect(RewindDateParser.parse("") == nil)
+    }
+
+    @Test("Re-upserting identical listens is a no-op so FTS5 triggers are skipped")
+    func upsertNoOpGuard() async throws {
+        let db = try makeInMemoryDB()
+        let item = ListenInsert(
+            remoteID: 10,
+            artistName: "Four Tet",
+            trackName: "Love Cry",
+            releaseName: "There Is Love in You",
+            durationMs: 553_000,
+            isrc: "GB123",
+            externalID: "sp:1",
+            source: "spotify",
+            playedAt: Date(timeIntervalSince1970: 1_766_000_000),
+            artworkURL: "https://img.test/a.jpg"
+        )
+        let firstChanges = try await db.upsertListens([item])
+        let secondChanges = try await db.upsertListens([item])
+        #expect(firstChanges == 1)
+        #expect(secondChanges == 0)
+    }
+
+    @Test("Keyset history pagination walks pages without overlap and supports local range browse")
+    func keysetHistoryAndRangeBrowse() async throws {
+        let db = try makeInMemoryDB()
+        let now = Date(timeIntervalSince1970: 1_770_000_000)
+        var inserts: [ListenInsert] = []
+        for idx in 0..<25 {
+            inserts.append(ListenInsert(
+                remoteID: Int64(idx + 1),
+                artistName: idx < 5 ? "Recent Artist" : "Older Artist",
+                trackName: "Track \(idx)",
+                releaseName: "Album \(idx / 5)",
+                durationMs: 200_000,
+                isrc: nil,
+                externalID: nil,
+                source: "spotify",
+                playedAt: now.addingTimeInterval(idx < 5 ? -Double(idx * 3600) : -Double(40 + idx) * 86_400),
+                artworkURL: nil
+            ))
+        }
+        try await db.upsertListens(inserts)
+
+        let page1 = try await db.historyPage(limit: 10, includeTotal: true)
+        #expect(page1.total == 25)
+        #expect(page1.listens.count == 10)
+
+        let last1 = try #require(page1.listens.last)
+        let page2 = try await db.historyPage(
+            limit: 10,
+            before: (playedAt: last1.playedAt, localID: last1.localID),
+            includeTotal: false
+        )
+        #expect(page2.total == -1)
+        #expect(page2.listens.count == 10)
+        #expect(Set(page1.listens.map(\.id)).isDisjoint(with: Set(page2.listens.map(\.id))))
+
+        let recent7d = try await db.browseArtists(sort: .plays, range: .days7, limit: 10, now: now)
+        #expect(recent7d.count == 1)
+        #expect(recent7d.first?.artistName == "Recent Artist")
+    }
 }

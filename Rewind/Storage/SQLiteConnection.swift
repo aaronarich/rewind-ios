@@ -44,6 +44,11 @@ final class SQLiteConnection {
         try execute("PRAGMA synchronous=NORMAL;")
         try execute("PRAGMA foreign_keys=ON;")
         try execute("PRAGMA busy_timeout=5000;")
+        try execute("PRAGMA temp_store=MEMORY;")
+        try execute("PRAGMA cache_size=-8000;")
+        if path != ":memory:" {
+            try? execute("PRAGMA mmap_size=67108864;")
+        }
     }
 
     deinit {

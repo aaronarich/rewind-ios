@@ -1,11 +1,9 @@
 import SwiftUI
 
-/// One artist in a ranking: rank, cover, name, play count, and a bar scaled to the top artist.
-/// Shared by Overview, Library, and Search so the three screens can never drift apart.
+/// One artist in a ranking: rank, rounded Bayer cover, name, play count, and rounded proportion bar.
 struct RankedArtistRow: View {
     let artist: RankedArtist
     var rank: Int? = nil
-    /// Plays of the #1 artist in the full list; omit to hide the proportion bar.
     var peakPlays: Int? = nil
 
     var body: some View {
@@ -36,7 +34,7 @@ struct RankedArtistRow: View {
                     }
                 }
             }
-            .padding(.horizontal, RewindMetrics.gutter)
+            .padding(.horizontal, RewindMetrics.cardPadding)
             .padding(.vertical, RewindMetrics.rowPadding)
             .frame(minHeight: RewindMetrics.minTapTarget)
             .contentShape(Rectangle())
@@ -49,7 +47,7 @@ struct RankedArtistRow: View {
     }
 }
 
-/// One track in a cross-artist ranking: rank, cover, title, artist, play-count badge.
+/// One track in a cross-artist ranking: rank, rounded Bayer cover, title, artist, play-count pill.
 struct RankedTrackRow: View {
     let track: RankedTrack
     var rank: Int? = nil
@@ -63,7 +61,7 @@ struct RankedTrackRow: View {
                 DitheredArtworkView(urlString: track.artworkURL, pixelGrid: 32, allowPressReveal: false)
                     .frame(width: RewindMetrics.thumbnail, height: RewindMetrics.thumbnail)
 
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(track.trackName)
                         .font(RewindFont.bodyMedium)
                         .foregroundStyle(RewindColor.ink)
@@ -77,7 +75,7 @@ struct RankedTrackRow: View {
 
                 PlayCountBadge(plays: track.plays)
             }
-            .padding(.horizontal, RewindMetrics.gutter)
+            .padding(.horizontal, RewindMetrics.cardPadding)
             .padding(.vertical, RewindMetrics.rowPadding)
             .frame(minHeight: RewindMetrics.minTapTarget)
             .contentShape(Rectangle())
@@ -92,8 +90,7 @@ struct RankedTrackRow: View {
     }
 }
 
-/// A single play on the Track page. Every row there is the same song, so the row leads with
-/// *when* it was played instead of repeating the title and artist fifty times.
+/// A single play on the Track page: leads with *when* it was played instead of repeating the song name.
 struct PlayRowView: View {
     let listen: Listen
 
@@ -102,7 +99,7 @@ struct PlayRowView: View {
             DitheredArtworkView(urlString: listen.artworkURL, pixelGrid: 32, allowPressReveal: false)
                 .frame(width: RewindMetrics.thumbnail, height: RewindMetrics.thumbnail)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(listen.playedAt.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()))
                     .font(RewindFont.bodyMedium)
                     .foregroundStyle(RewindColor.ink)
@@ -116,7 +113,7 @@ struct PlayRowView: View {
 
             SourceTag(source: listen.source)
         }
-        .padding(.horizontal, RewindMetrics.gutter)
+        .padding(.horizontal, RewindMetrics.cardPadding)
         .padding(.vertical, RewindMetrics.rowPadding)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Played \(RewindFormat.dateTime(listen.playedAt))")
@@ -132,17 +129,17 @@ struct PlayRowView: View {
     }
 }
 
-/// Hairline-bordered mono tag naming where a play came from.
+/// Soft rounded mono pill naming where a play came from.
 struct SourceTag: View {
     let source: String
 
     var body: some View {
         Text(RewindFormat.sourceLabel(source))
-            .font(RewindFont.monoMicro)
+            .font(RewindFont.monoMicroBold)
             .foregroundStyle(RewindColor.inkSubtle)
             .lineLimit(1)
-            .padding(.horizontal, 5)
-            .frame(height: 16)
-            .overlay(Rectangle().strokeBorder(RewindColor.subtleRule, lineWidth: 1))
+            .padding(.horizontal, 7)
+            .padding(.vertical, 3)
+            .background(RewindColor.surface, in: Capsule())
     }
 }

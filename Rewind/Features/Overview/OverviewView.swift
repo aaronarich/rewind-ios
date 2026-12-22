@@ -7,13 +7,11 @@ struct LightboxItem: Identifiable {
     let subtitle: String?
 }
 
-/// Rewind Overview screen matching `ListeningReport.tsx` with Liquid Glass range switcher.
-///
-/// Every ranking is paged ten at a time over the server's top-50 response, which is the same
-/// cached report the Library tab reads — so the two tabs share one request and one SQLite row.
+/// Rewind Overview screen with tactile Family.co cards, sliding range switcher,
+/// spilled-tape cassette pull-to-refresh, and playful pixel whimsy.
 struct OverviewView: View {
     @Environment(AppContainer.self) private var container
-    @State private var selectedRange: StatsRange = .days30
+    @SceneStorage("overview_range") private var selectedRange: StatsRange = .days30
     @State private var stats: ListeningStats = .empty
     @State private var recent: [Listen] = []
     @State private var isRefreshingStats = false
@@ -32,21 +30,28 @@ struct OverviewView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
-                LazyVStack(spacing: 0) {
-                    GlassRangeBar(selection: $selectedRange)
-                        .padding(.top, 4)
+            CassetteRefreshScrollView(
+                onRefresh: {
+                    await container.syncNow()
+                    await reload(forceRemote: true)
+                },
+                accentColor: RewindColor.brand
+            ) {
+                LazyVStack(spacing: RewindMetrics.sectionSpacing) {
+                    RangeSwitcherBar(selection: $selectedRange)
 
-                    EditorialRule()
+                    ArchiveSyncBanner(status: container.syncEngine.status)
 
                     metricsGrid
 
                     if let active = container.nowPlaying.activeTrack {
-                        nowPlayingFrame(active)
+                        nowPlayingCard(active)
                     }
 
                     if !hasLoadedOnce && stats.totalListens == 0 {
-                        LoadingBand(label: "Loading your listening")
+                        FamilyCard {
+                            LoadingBand(label: "Loading your listening")
+                        }
                     } else {
                         topArtistsBand(proxy).band(.red)
                         topTracksBand(proxy).band(.green)
@@ -54,7 +59,9 @@ struct OverviewView: View {
                         recentBand(proxy).band(.lead)
                     }
                 }
-                .padding(.bottom, 32)
+                .padding(.horizontal, RewindMetrics.gutter)
+                .padding(.top, 8)
+                .padding(.bottom, 28)
             }
             .rewindsToTop(while: container.whimsy.isRewinding)
         }
@@ -65,9 +72,8 @@ struct OverviewView: View {
             ToolbarItem(placement: .principal) {
                 HStack(spacing: 8) {
                     BrandMark(size: .sm)
-                    Text("REWIND")
-                        .font(RewindFont.monoMetricBold)
-                        .tracking(1.2)
+                    Text("Rewind")
+                        .font(RewindFont.sectionTitle)
                         .foregroundStyle(RewindColor.ink)
                     if !container.username.isEmpty {
                         Text("@\(container.username)")
@@ -100,21 +106,28 @@ struct OverviewView: View {
                         await reload(forceRemote: true)
                     }
                 } label: {
-                    if isBusy {
-                        DitherLoader(size: 18)
-                    } else {
-                        Image(systemName: "arrow.clockwise")
+                    Group {
+                        if isBusy {
+                            DitherLoader(size: 16)
+                        } else {
+                            Image(systemName: "arrow.clockwise")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(RewindColor.ink)
+                        }
                     }
+                    .frame(width: 36, height: 36)
+                    .background(RewindColor.card, in: Circle())
+                    .overlay(Circle().strokeBorder(RewindColor.rule, lineWidth: 1))
+                    .frame(minWidth: RewindMetrics.minTapTarget, minHeight: RewindMetrics.minTapTarget)
+                    .contentShape(Circle())
                 }
+                .buttonStyle(TactilePressStyle())
                 .disabled(isBusy)
                 .accessibilityLabel(isBusy ? "Syncing" : "Sync library")
             }
+            .sharedBackgroundVisibility(.hidden)
         }
         .refreshIndicator(isActive: isBusy && hasLoadedOnce)
-        .refreshable {
-            await container.syncNow()
-            await reload(forceRemote: true)
-        }
         .task(id: "\(selectedRange.rawValue)-\(container.syncEngine.libraryRevision)") {
             await reload(forceRemote: false)
         }
@@ -128,102 +141,114 @@ struct OverviewView: View {
     }
 
     private func scroll(_ proxy: ScrollViewProxy, to section: Section) {
-        withAnimation(.snappy(duration: 0.3)) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             proxy.scrollTo(section, anchor: .top)
         }
     }
 
-    // MARK: - Bands
+    // MARK: - Cards
 
     private var metricsGrid: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 0) {
-                MetricCell(label: "Scrobbles", value: stats.totalListens.formatted())
-                Rectangle().fill(RewindColor.rule).frame(width: 1)
-                MetricCell(label: "Artists", value: stats.uniqueArtists.formatted())
+        VStack(spacing: 10) {
+            HStack(spacing: 10) {
+                MetricCell(
+                    label: "Scrobbles",
+                    value: stats.totalListens.formatted(),
+                    systemImage: "waveform"
+                )
+                MetricCell(
+                    label: "Artists",
+                    value: stats.uniqueArtists.formatted(),
+                    systemImage: "person.2.fill"
+                )
             }
-            EditorialRule()
-            HStack(spacing: 0) {
-                MetricCell(label: "Tracks", value: stats.uniqueTracks.formatted())
-                Rectangle().fill(RewindColor.rule).frame(width: 1)
+            HStack(spacing: 10) {
+                MetricCell(
+                    label: "Tracks",
+                    value: stats.uniqueTracks.formatted(),
+                    systemImage: "music.note"
+                )
                 MetricCell(
                     label: "Listening time",
                     value: RewindFormat.hours(fromMs: stats.totalListeningMs),
+                    systemImage: "clock.fill",
                     accent: true
                 )
             }
-            EditorialRule()
         }
     }
 
-    private func nowPlayingFrame(_ track: NowPlayingTrack) -> some View {
+    private func nowPlayingCard(_ track: NowPlayingTrack) -> some View {
         Button(action: openNowPlaying) {
-            VStack(spacing: 0) {
-                HStack {
-                    HStack(spacing: 8) {
-                        AnimatedEqualizer(tint: .white, height: 12)
-                        Text(track.isPaused ? "PAUSED" : "NOW PLAYING")
-                            .font(RewindFont.monoLabelBold)
-                            .foregroundStyle(Color.white)
-                    }
-                    Spacer()
-                    Text(track.origin.badgeLabel)
-                        .font(RewindFont.monoSmall)
-                        .foregroundStyle(Color.white.opacity(0.9))
-                }
-                .padding(.horizontal, RewindMetrics.gutter)
-                .frame(height: 36)
-                .background(RewindColor.brand)
-
-                EditorialRule()
-
-                HStack(spacing: 14) {
-                    CrumblingCover(track: track, request: { container.coverRequest($0, pixels: 56) }) {
-                        DitheredArtworkView(
-                            urlString: track.artworkURL,
-                            pixelGrid: 56,
-                            accentPlaceholder: true,
-                            allowPressReveal: false
-                        )
-                    }
-                    .frame(width: 68, height: 68)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(track.trackName)
-                            .font(RewindFont.sectionTitle)
-                            .foregroundStyle(RewindColor.ink)
-                            .lineLimit(1)
-                        Text(track.artistName)
-                            .font(RewindFont.body)
-                            .foregroundStyle(RewindColor.inkMuted)
-                            .lineLimit(1)
-                        if let album = track.releaseName, !album.isEmpty {
-                            Text(album)
-                                .font(RewindFont.monoSmall)
-                                .foregroundStyle(RewindColor.inkSubtle)
-                                .lineLimit(1)
+            FamilyCard(padding: RewindMetrics.cardPadding) {
+                VStack(spacing: 12) {
+                    HStack {
+                        HStack(spacing: 6) {
+                            AnimatedEqualizer(tint: BandPaint.lead.pop, height: 11)
+                            Text(track.isPaused ? "Paused" : "Now playing")
+                                .font(RewindFont.eyebrow)
+                                .foregroundStyle(BandPaint.lead.accent)
                         }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 4)
+                        .background(BandPaint.lead.soft, in: Capsule())
+
+                        Spacer()
+
+                        Text(track.origin.badgeLabel)
+                            .font(RewindFont.monoMicroBold)
+                            .foregroundStyle(RewindColor.inkMuted)
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 4)
+                            .background(RewindColor.surface, in: Capsule())
                     }
-                    Spacer(minLength: 8)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(RewindColor.inkSubtle)
-                }
-                .padding(RewindMetrics.gutter)
-                .background(RewindColor.paper)
 
-                if track.durationMs ?? 0 > 0 {
-                    EditorialRule()
-                    PlayheadView(track: track)
-                        .padding(.horizontal, RewindMetrics.gutter)
-                        .padding(.vertical, 8)
-                        .background(RewindColor.paper)
-                }
+                    HStack(spacing: 14) {
+                        CrumblingCover(
+                            track: track,
+                            cornerRadius: 12,
+                            request: { container.coverRequest($0, pixels: 56) }
+                        ) {
+                            DitheredArtworkView(
+                                urlString: track.artworkURL,
+                                pixelGrid: 56,
+                                cornerRadius: 12,
+                                accentPlaceholder: true,
+                                allowPressReveal: false
+                            )
+                        }
+                        .frame(width: 64, height: 64)
 
-                EditorialRule()
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text(track.trackName)
+                                .font(RewindFont.sectionTitle)
+                                .foregroundStyle(RewindColor.ink)
+                                .lineLimit(1)
+                            Text(track.artistName)
+                                .font(RewindFont.body)
+                                .foregroundStyle(RewindColor.inkMuted)
+                                .lineLimit(1)
+                            if let album = track.releaseName, !album.isEmpty {
+                                Text(album)
+                                    .font(RewindFont.caption)
+                                    .foregroundStyle(RewindColor.inkSubtle)
+                                    .lineLimit(1)
+                            }
+                        }
+                        Spacer(minLength: 8)
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(RewindColor.inkSubtle)
+                    }
+
+                    if track.durationMs ?? 0 > 0 {
+                        EditorialRule(subtle: true)
+                        PlayheadView(track: track)
+                    }
+                }
             }
         }
-        .buttonStyle(.plain)
+        .buttonStyle(TactilePressStyle(scale: 0.985))
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(
             "\(track.isPaused ? "Paused" : "Now playing"), \(track.trackName) by \(track.artistName)"
@@ -232,70 +257,85 @@ struct OverviewView: View {
     }
 
     private func topArtistsBand(_ proxy: ScrollViewProxy) -> some View {
-        VStack(spacing: 0) {
-            SectionBandHeader(title: "Top artists", trailingLabel: topLabel(stats.topArtists.count))
-                .id(Section.artists)
-            if stats.topArtists.isEmpty {
-                EmptyBand(title: "No artists yet", message: "No listens recorded for this range.")
-            } else {
-                PagedSection(
-                    items: stats.topArtists,
-                    itemNoun: "artists",
-                    onPageChange: { scroll(proxy, to: .artists) }
-                ) { artists, offset in
-                    EditorialRows(items: artists) { index, artist in
-                        RankedArtistRow(
-                            artist: artist,
-                            rank: offset + index + 1,
-                            peakPlays: stats.topArtists.first?.plays
-                        )
+        FamilyCard {
+            VStack(spacing: 0) {
+                SectionBandHeader(title: "Top artists", trailingLabel: topLabel(stats.topArtists.count))
+                    .id(Section.artists)
+                if stats.topArtists.isEmpty {
+                    EmptyBand(
+                        title: "No artists yet",
+                        message: "No listens recorded for this range.",
+                        systemImage: "person.2"
+                    )
+                } else {
+                    PagedSection(
+                        items: stats.topArtists,
+                        itemNoun: "artists",
+                        onPageChange: { scroll(proxy, to: .artists) }
+                    ) { artists, offset in
+                        EditorialRows(items: artists) { index, artist in
+                            RankedArtistRow(
+                                artist: artist,
+                                rank: offset + index + 1,
+                                peakPlays: stats.topArtists.first?.plays
+                            )
+                        }
                     }
+                    .id("artists-\(selectedRange.rawValue)")
                 }
-                .id("artists-\(selectedRange.rawValue)")
             }
-            EditorialRule()
         }
     }
 
     private func topTracksBand(_ proxy: ScrollViewProxy) -> some View {
-        VStack(spacing: 0) {
-            SectionBandHeader(title: "Top tracks", trailingLabel: topLabel(stats.topTracks.count))
-                .id(Section.tracks)
-            if stats.topTracks.isEmpty {
-                EmptyBand(title: "No tracks yet", message: "No tracks recorded for this range.")
-            } else {
-                PagedSection(
-                    items: stats.topTracks,
-                    itemNoun: "tracks",
-                    onPageChange: { scroll(proxy, to: .tracks) }
-                ) { tracks, offset in
-                    EditorialRows(items: tracks) { index, track in
-                        RankedTrackRow(track: track, rank: offset + index + 1)
+        FamilyCard {
+            VStack(spacing: 0) {
+                SectionBandHeader(title: "Top tracks", trailingLabel: topLabel(stats.topTracks.count))
+                    .id(Section.tracks)
+                if stats.topTracks.isEmpty {
+                    EmptyBand(
+                        title: "No tracks yet",
+                        message: "No tracks recorded for this range.",
+                        systemImage: "music.note"
+                    )
+                } else {
+                    PagedSection(
+                        items: stats.topTracks,
+                        itemNoun: "tracks",
+                        onPageChange: { scroll(proxy, to: .tracks) }
+                    ) { tracks, offset in
+                        EditorialRows(items: tracks) { index, track in
+                            RankedTrackRow(track: track, rank: offset + index + 1)
+                        }
                     }
+                    .id("tracks-\(selectedRange.rawValue)")
                 }
-                .id("tracks-\(selectedRange.rawValue)")
             }
-            EditorialRule()
         }
     }
 
     private func topAlbumsBand(_ proxy: ScrollViewProxy) -> some View {
-        VStack(spacing: 0) {
-            SectionBandHeader(title: "Top albums", trailingLabel: "Hold to reveal")
-                .id(Section.albums)
-            if stats.topAlbums.isEmpty {
-                EmptyBand(title: "No albums yet", message: "No albums recorded for this range.")
-            } else {
-                PagedSection(
-                    items: stats.topAlbums,
-                    itemNoun: "albums",
-                    onPageChange: { scroll(proxy, to: .albums) }
-                ) { albums, offset in
-                    AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+        FamilyCard {
+            VStack(spacing: 0) {
+                SectionBandHeader(title: "Top albums", trailingLabel: "Hold to reveal")
+                    .id(Section.albums)
+                if stats.topAlbums.isEmpty {
+                    EmptyBand(
+                        title: "No albums yet",
+                        message: "No albums recorded for this range.",
+                        systemImage: "square.stack"
+                    )
+                } else {
+                    PagedSection(
+                        items: stats.topAlbums,
+                        itemNoun: "albums",
+                        onPageChange: { scroll(proxy, to: .albums) }
+                    ) { albums, offset in
+                        AlbumGridView(albums: albums, ranked: true, rankOffset: offset)
+                    }
+                    .id("albums-\(selectedRange.rawValue)")
                 }
-                .id("albums-\(selectedRange.rawValue)")
             }
-            EditorialRule()
         }
     }
 
@@ -306,23 +346,28 @@ struct OverviewView: View {
             }
             return "\(container.syncEngine.status.syncedCount.formatted()) cached"
         }()
-        return VStack(spacing: 0) {
-            SectionBandHeader(title: "Recent scrobbles", trailingLabel: totalLabel)
-                .id(Section.recent)
-            if recent.isEmpty {
-                EmptyBand(title: "Nothing cached yet", message: "Pull down to sync your scrobbles.")
-            } else {
-                PagedSection(
-                    items: recent,
-                    itemNoun: "scrobbles",
-                    onPageChange: { scroll(proxy, to: .recent) }
-                ) { listens, _ in
-                    ListenListView(listens: listens, landings: landings) { url, title, subtitle in
-                        lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+        return FamilyCard {
+            VStack(spacing: 0) {
+                SectionBandHeader(title: "Recent scrobbles", trailingLabel: totalLabel)
+                    .id(Section.recent)
+                if recent.isEmpty {
+                    EmptyBand(
+                        title: "Nothing cached yet",
+                        message: "Pull down to wind the cassette and sync.",
+                        systemImage: "waveform"
+                    )
+                } else {
+                    PagedSection(
+                        items: recent,
+                        itemNoun: "scrobbles",
+                        onPageChange: { scroll(proxy, to: .recent) }
+                    ) { listens, _ in
+                        ListenListView(listens: listens, landings: landings) { url, title, subtitle in
+                            lightboxItem = LightboxItem(url: url, title: title, subtitle: subtitle)
+                        }
                     }
                 }
             }
-            EditorialRule()
         }
     }
 
@@ -334,7 +379,6 @@ struct OverviewView: View {
 
     private func reload(forceRemote: Bool) async {
         let depth = Self.chartDepth
-        // 1. Always show cached data immediately (0ms) for instant switching between ranges.
         if let latest = try? await container.database.recentListens(limit: depth) {
             landings.update(latest)
             recent = latest
@@ -359,8 +403,6 @@ struct OverviewView: View {
             hasLoadedOnce = true
         }
 
-        // 2. Refresh authoritative unified stats from Rewind server (ETag-cached) and persist locally.
-        // Never replace cached authoritative stats with partial local counts if refresh fails.
         isRefreshingStats = true
         defer {
             isRefreshingStats = false

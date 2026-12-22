@@ -1,23 +1,32 @@
 import SwiftUI
+import UIKit
 
-/// Rewind's signature blue square with white double-triangle rewind mark (`BrandMark.tsx`).
+/// Rewind's signature rounded cobalt/blue mark with crisp white double-triangle rewind icon.
 struct BrandMark: View {
     enum Size {
         case sm, md, lg
 
         var box: CGFloat {
             switch self {
-            case .sm: 20
-            case .md: 26
-            case .lg: 34
+            case .sm: 24
+            case .md: 30
+            case .lg: 42
             }
         }
 
         var icon: CGFloat {
             switch self {
-            case .sm: 11
-            case .md: 14
-            case .lg: 18
+            case .sm: 13
+            case .md: 16
+            case .lg: 22
+            }
+        }
+
+        var radius: CGFloat {
+            switch self {
+            case .sm: 7
+            case .md: 9
+            case .lg: 12
             }
         }
     }
@@ -26,7 +35,7 @@ struct BrandMark: View {
 
     var body: some View {
         ZStack {
-            Rectangle()
+            RoundedRectangle(cornerRadius: size.radius, style: .continuous)
                 .fill(RewindColor.brand)
             RewindGlyphShape()
                 .fill(Color.white)
@@ -37,18 +46,16 @@ struct BrandMark: View {
     }
 }
 
-/// Exact SVG path `M11 18 3 12l8-6v12Zm10 0-8-6 8-6v12Z` in 24x24 coordinates.
+/// Exact SVG path `M11 18 3 12l8-6v12Zm10 0-8-6 8-6v12Z` in 24×24 coordinates.
 struct RewindGlyphShape: Shape {
     func path(in rect: CGRect) -> Path {
         let sx = rect.width / 24.0
         let sy = rect.height / 24.0
         var path = Path()
-        // Left triangle
         path.move(to: CGPoint(x: 11 * sx, y: 18 * sy))
         path.addLine(to: CGPoint(x: 3 * sx, y: 12 * sy))
         path.addLine(to: CGPoint(x: 11 * sx, y: 6 * sy))
         path.closeSubpath()
-        // Right triangle
         path.move(to: CGPoint(x: 21 * sx, y: 18 * sy))
         path.addLine(to: CGPoint(x: 13 * sx, y: 12 * sy))
         path.addLine(to: CGPoint(x: 21 * sx, y: 6 * sy))
@@ -57,36 +64,43 @@ struct RewindGlyphShape: Shape {
     }
 }
 
-/// Animated 3-bar equalizer matching `.eq-bar-1/2/3` in `app.css`.
+/// Animated 3-bar rounded equalizer matching `.eq-bar-1/2/3`, calming automatically under Reduce Motion.
 struct AnimatedEqualizer: View {
     var tint: Color = .white
     var height: CGFloat = 12
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var animate = false
 
     var body: some View {
-        HStack(alignment: .bottom, spacing: 2) {
-            bar(minScale: 0.28, duration: 0.85, delay: 0.0)
-            bar(minScale: 0.35, duration: 0.68, delay: 0.16)
-            bar(minScale: 0.24, duration: 0.98, delay: 0.32)
+        HStack(alignment: .bottom, spacing: 2.5) {
+            bar(restingScale: 0.45, minScale: 0.28, duration: 0.85, delay: 0.0)
+            bar(restingScale: 0.85, minScale: 0.35, duration: 0.68, delay: 0.16)
+            bar(restingScale: 0.60, minScale: 0.24, duration: 0.98, delay: 0.32)
         }
         .frame(height: height)
-        .onAppear { animate = true }
+        .onAppear {
+            if !reduceMotion { animate = true }
+        }
+        .onChange(of: reduceMotion) { _, reduced in
+            animate = !reduced
+        }
         .accessibilityHidden(true)
     }
 
-    private func bar(minScale: CGFloat, duration: Double, delay: Double) -> some View {
-        Rectangle()
+    private func bar(restingScale: CGFloat, minScale: CGFloat, duration: Double, delay: Double) -> some View {
+        let scale: CGFloat = reduceMotion ? restingScale : (animate ? 1.0 : minScale)
+        return Capsule()
             .fill(tint)
-            .frame(width: 2)
-            .scaleEffect(y: animate ? 1.0 : minScale, anchor: .bottom)
+            .frame(width: 2.5)
+            .scaleEffect(y: scale, anchor: .bottom)
             .animation(
-                .easeInOut(duration: duration).repeatForever(autoreverses: true).delay(delay),
+                reduceMotion ? nil : .easeInOut(duration: duration).repeatForever(autoreverses: true).delay(delay),
                 value: animate
             )
     }
 }
 
-/// Crisp 1px editorial rule matching Rewind's `border-rule`.
+/// Hairline divider tinted softly against warm linen / obsidian cards.
 struct EditorialRule: View {
     var subtle: Bool = false
 
@@ -97,70 +111,90 @@ struct EditorialRule: View {
     }
 }
 
-/// Editorial band header matching `SectionBand.tsx` + section heading strip.
+/// Playful card section header with a color band dot, readable title, and optional trailing pill.
 struct SectionBandHeader: View {
     let title: String
     var trailingLabel: String? = nil
 
+    @Environment(\.bandPaint) private var paint
+
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                Text(title)
-                    .font(RewindFont.sectionTitle)
-                    .foregroundStyle(RewindColor.ink)
+        HStack(alignment: .center, spacing: 9) {
+            Circle()
+                .fill(paint.pop)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            Text(title)
+                .font(RewindFont.sectionTitle)
+                .foregroundStyle(RewindColor.ink)
+                .lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            if let trailingLabel {
+                Text(trailingLabel)
+                    .font(RewindFont.monoSmall)
+                    .foregroundStyle(RewindColor.inkMuted)
                     .lineLimit(1)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 8)
-                if let trailingLabel {
-                    Text(trailingLabel.uppercased())
-                        .font(RewindFont.monoSmall)
-                        .foregroundStyle(RewindColor.inkMuted)
-                        .lineLimit(1)
-                }
+                    .padding(.horizontal, 9)
+                    .padding(.vertical, 4)
+                    .background(RewindColor.surface, in: Capsule())
             }
-            .padding(.horizontal, RewindMetrics.gutter)
-            .frame(minHeight: 48)
-            EditorialRule()
         }
-        .background(RewindColor.paper)
+        .padding(.horizontal, RewindMetrics.cardPadding)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
     }
 }
 
-/// One cell in the 2x2 Overview / LibraryHeader headline metrics grid.
+/// One metric card cell in the Overview 2×2 grid.
 struct MetricCell: View {
     let label: String
     let value: String
+    var systemImage: String? = nil
     var accent: Bool = false
 
     @Environment(\.bandPaint) private var paint
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(label.uppercased())
-                .font(RewindFont.monoSmall)
-                .foregroundStyle(accent ? paint.accent : RewindColor.inkMuted)
-                .lineLimit(1)
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 6) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(accent ? paint.accent : RewindColor.inkSubtle)
+                        .accessibilityHidden(true)
+                }
+                Text(label)
+                    .font(RewindFont.captionMedium)
+                    .foregroundStyle(accent ? paint.accent : RewindColor.inkMuted)
+                    .lineLimit(1)
+            }
             Text(value)
                 .font(RewindFont.metricValue)
                 .monospacedDigit()
                 .foregroundStyle(accent ? paint.accent : RewindColor.ink)
                 .lineLimit(1)
                 .minimumScaleFactor(0.65)
-                // Digits roll when the range changes instead of snapping.
                 .contentTransition(.numericText())
                 .animation(.snappy(duration: 0.35), value: value)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(RewindColor.paper)
+        .background(
+            accent ? paint.tint : RewindColor.card,
+            in: RoundedRectangle(cornerRadius: 18, style: .continuous)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 18, style: .continuous)
+                .strokeBorder(accent ? paint.accent.opacity(0.22) : RewindColor.rule, lineWidth: 1)
+        )
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
         .accessibilityValue(value)
     }
 }
 
-/// Single-row compact metrics used on Artist / Album / Track drill-downs, where the headline
-/// numbers should not push the charts and lists below the fold.
+/// Single-row compact metric strip inside a card on Artist / Album / Track drill-downs.
 struct MetricStrip: View {
     struct Item {
         let label: String
@@ -176,11 +210,14 @@ struct MetricStrip: View {
         HStack(spacing: 0) {
             ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                 if index > 0 {
-                    Rectangle().fill(RewindColor.rule).frame(width: 1)
+                    Rectangle()
+                        .fill(RewindColor.subtleRule)
+                        .frame(width: 1)
+                        .padding(.vertical, 10)
                 }
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(item.label.uppercased())
-                        .font(RewindFont.monoSmall)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(item.label)
+                        .font(RewindFont.caption)
                         .foregroundStyle(item.accent ? paint.accent : RewindColor.inkMuted)
                     Text(item.value)
                         .font(RewindFont.metricCompact)
@@ -192,7 +229,7 @@ struct MetricStrip: View {
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 12)
+                .padding(.horizontal, 14)
                 .padding(.vertical, 12)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(item.label)
@@ -200,18 +237,19 @@ struct MetricStrip: View {
             }
         }
         .fixedSize(horizontal: false, vertical: true)
-        .background(RewindColor.paper)
     }
 }
 
-/// Rewind's signature 4x4 Bayer color-dithered artwork view matching `DitheredImage.tsx`.
-/// Renders the pixelated dithered cover over the crisp original and dissolves cleanly on press.
+/// Rewind's signature 4×4 Bayer color-dithered artwork view with continuous rounded corners.
+/// Renders only the dithered layer when press-reveal is disabled and dithering is on, avoiding
+/// redundant full-size bitmap compositing in scrolling lists.
 struct DitheredArtworkView: View {
     let urlString: String?
     var pixelGrid: CGFloat = 56
-    var cornerRadius: CGFloat = 0
+    var cornerRadius: CGFloat = RewindMetrics.thumbnailRadius
     var showBorder: Bool = true
     var accentPlaceholder: Bool = false
+    var placeholderIconOffsetY: CGFloat = 0
     var allowPressReveal: Bool = true
 
     private struct LoadedArtwork {
@@ -229,8 +267,6 @@ struct DitheredArtworkView: View {
         container.coverRequest(urlString, pixels: Int(pixelGrid))
     }
 
-    /// Loaded state for this exact URL, or a synchronous warm-cache hit so rows scrolled back
-    /// into view (and screens revisited) render artwork on the first frame with no placeholder flash.
     private var artwork: (original: UIImage, dithered: UIImage?)? {
         guard let request else { return nil }
         if let loaded, loaded.key == request {
@@ -249,17 +285,26 @@ struct DitheredArtworkView: View {
             .aspectRatio(1, contentMode: .fit)
             .overlay {
                 if let artwork {
-                    Image(uiImage: artwork.original)
-                        .resizable()
-                        .scaledToFill()
-                        .transition(.opacity)
-                    if let dithered = artwork.dithered {
+                    if !allowPressReveal, showDitherOverlay, let dithered = artwork.dithered {
+                        // Single-layer fast path for scrolling row thumbnails.
                         Image(uiImage: dithered)
                             .interpolation(.none)
                             .resizable()
                             .scaledToFill()
-                            .opacity(showDitherOverlay ? 1.0 : 0.0)
-                            .animation(.easeOut(duration: 0.2), value: showDitherOverlay)
+                            .transition(.opacity)
+                    } else {
+                        Image(uiImage: artwork.original)
+                            .resizable()
+                            .scaledToFill()
+                            .transition(.opacity)
+                        if let dithered = artwork.dithered {
+                            Image(uiImage: dithered)
+                                .interpolation(.none)
+                                .resizable()
+                                .scaledToFill()
+                                .opacity(showDitherOverlay ? 1.0 : 0.0)
+                                .animation(.easeOut(duration: 0.2), value: showDitherOverlay)
+                        }
                     }
                 } else {
                     placeholderView
@@ -282,16 +327,16 @@ struct DitheredArtworkView: View {
     private var placeholderView: some View {
         ZStack {
             if accentPlaceholder {
-                RewindColor.brand
+                paint.pop.opacity(0.85)
+                DitherCheckerboardView(tint: Color.white.opacity(0.16))
             } else {
-                // Where a cover will be: a flat 50% dither of the band's paint.
                 RewindColor.surface
-                DitherCheckerboard()
-                    .fill(paint.pop.opacity(0.24))
+                DitherCheckerboardView(tint: paint.pop.opacity(0.22))
             }
             Image(systemName: "opticaldisc")
-                .font(.system(size: 18, weight: .light))
-                .foregroundStyle(accentPlaceholder ? Color.white.opacity(0.8) : RewindColor.inkSubtle)
+                .font(.system(size: accentPlaceholder ? 24 : 18, weight: .regular))
+                .foregroundStyle(accentPlaceholder ? Color.white.opacity(0.72) : RewindColor.inkSubtle)
+                .offset(y: placeholderIconOffsetY)
         }
     }
 
@@ -300,23 +345,18 @@ struct DitheredArtworkView: View {
             loaded = nil
             return
         }
-        // Already in memory: adopt it without animating (the body is showing it via the peek).
         if let warm = container.artworkCache.cachedPair(for: request) {
             loaded = LoadedArtwork(key: request, original: warm.original, dithered: warm.dithered)
             return
         }
         let pair = await container.artworkCache.ditheredImage(for: request)
         guard !Task.isCancelled else { return }
-        // Covers that had to be fetched or decoded resolve out of the placeholder;
-        // warm-cache hits never reach this path so scrolling stays instant.
         withAnimation(.easeOut(duration: 0.22)) {
             loaded = pair.map { LoadedArtwork(key: request, original: $0.original, dithered: $0.dithered) }
         }
     }
 }
 
-/// Attaches the press-to-reveal gesture only where it is wanted, so plain thumbnails inside
-/// rows never compete with the row's own tap or the list's scroll gesture.
 private struct PressRevealModifier: ViewModifier {
     let enabled: Bool
     @Binding var isPressed: Bool
@@ -330,21 +370,25 @@ private struct PressRevealModifier: ViewModifier {
     }
 }
 
-/// Every other 2pt cell, filling its frame.
-struct DitherCheckerboard: Shape {
-    var cell: CGFloat = 2
+/// GPU-tiled 2pt checkerboard rendered from a tiny pre-baked 4×4 template image instead of
+/// building thousands of `Path.addRect` calls per placeholder.
+struct DitherCheckerboardView: View {
+    let tint: Color
 
-    func path(in rect: CGRect) -> Path {
-        var path = Path()
-        let columns = Int((rect.width / cell).rounded(.up)), rows = Int((rect.height / cell).rounded(.up))
-        for y in 0..<max(0, rows) {
-            for x in stride(from: y % 2, to: columns, by: 2) {
-                path.addRect(CGRect(
-                    x: rect.minX + CGFloat(x) * cell, y: rect.minY + CGFloat(y) * cell, width: cell, height: cell
-                ))
-            }
-        }
-        return path
+    private static let tileImage: UIImage = {
+        let renderer = UIGraphicsImageRenderer(size: CGSize(width: 4, height: 4))
+        return renderer.image { ctx in
+            UIColor.black.setFill()
+            ctx.fill(CGRect(x: 0, y: 0, width: 2, height: 2))
+            ctx.fill(CGRect(x: 2, y: 2, width: 2, height: 2))
+        }.withRenderingMode(.alwaysTemplate)
+    }()
+
+    var body: some View {
+        Image(uiImage: Self.tileImage)
+            .resizable(resizingMode: .tile)
+            .foregroundStyle(tint)
+            .accessibilityHidden(true)
     }
 }
 
@@ -361,7 +405,7 @@ struct ArtworkLightboxSheet: View {
         NavigationStack {
             ZStack {
                 RewindColor.paper.ignoresSafeArea()
-                VStack(spacing: 20) {
+                VStack(spacing: 22) {
                     Spacer()
                     LargeCoverView(urlString: urlString, isDithered: showDithered, snapsIntoFocus: true)
                         .padding(.horizontal, 24)
@@ -375,7 +419,7 @@ struct ArtworkLightboxSheet: View {
                             .multilineTextAlignment(.center)
                         if let subtitle {
                             Text(subtitle)
-                                .font(RewindFont.monoMetric)
+                                .font(RewindFont.caption)
                                 .foregroundStyle(RewindColor.inkMuted)
                                 .multilineTextAlignment(.center)
                         }
@@ -392,12 +436,12 @@ struct ArtworkLightboxSheet: View {
                             showDithered.toggle()
                         }
                     }
-                    .font(RewindFont.bodyMedium)
+                    .font(RewindFont.pillLabel)
                     .accessibilityHint("Toggles the Bayer dither overlay")
                 }
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("Done") { dismiss() }
-                        .font(RewindFont.bodyMedium)
+                        .font(RewindFont.pillLabel)
                 }
             }
         }

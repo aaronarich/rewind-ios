@@ -14,7 +14,7 @@ enum ListenTimestampStyle {
     }
 }
 
-/// Editorial listen row matching `ListenList.tsx`.
+/// Playful, scannable listen row with rounded Bayer cover and clean two-line trailing timestamp.
 struct ListenRowView: View {
     let listen: Listen
     var timestampStyle: ListenTimestampStyle = .relative
@@ -33,11 +33,9 @@ struct ListenRowView: View {
                     onTapArtwork?(url, listen.releaseName ?? listen.trackName, listen.artistName)
                 }
             }
-            // The cover only intercepts taps where it opens the lightbox; otherwise the whole
-            // row (cover included) is one navigation target.
             .allowsHitTesting(onTapArtwork != nil && listen.artworkURL != nil)
 
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(listen.trackName)
                     .font(RewindFont.bodyMedium)
                     .foregroundStyle(RewindColor.ink)
@@ -52,8 +50,9 @@ struct ListenRowView: View {
 
             trailingColumn
         }
-        .padding(.horizontal, RewindMetrics.gutter)
+        .padding(.horizontal, RewindMetrics.cardPadding)
         .padding(.vertical, RewindMetrics.rowPadding)
+        .frame(minHeight: RewindMetrics.minTapTarget)
         .contentShape(Rectangle())
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(listen.trackName) by \(listen.artistName)")
@@ -69,8 +68,6 @@ struct ListenRowView: View {
         return listen.artistName
     }
 
-    /// Two short right-aligned mono lines. A full date and time on one line would eat almost half
-    /// the row, so `.full` splits them and the other styles pair the time with the source tag.
     @ViewBuilder
     private var trailingColumn: some View {
         VStack(alignment: .trailing, spacing: 4) {
@@ -95,25 +92,23 @@ struct ListenRowView: View {
     }
 }
 
-/// 2-column square album cover grid matching `AlbumTile.tsx` with shared 1px editorial rules
-/// and Bayer-dithered covers that dissolve on press. Tiles zoom into their album page.
+/// 2-column tactile rounded album cover grid with Bayer-dithered covers that dissolve on press
+/// and zoom seamlessly into `AlbumDetailView`.
 struct AlbumGridView: View {
     let albums: [RankedAlbum]
     var ranked: Bool = false
     var rankOffset: Int = 0
 
     @Environment(\.zoomNamespace) private var zoomNamespace
-    /// Unique per grid instance so the same album appearing on two screens of one navigation
-    /// stack never produces two transition sources with the same identifier.
     @State private var gridID = UUID().uuidString
 
     private let columns = [
-        GridItem(.flexible(), spacing: 1),
-        GridItem(.flexible(), spacing: 1),
+        GridItem(.flexible(), spacing: 12),
+        GridItem(.flexible(), spacing: 12),
     ]
 
     var body: some View {
-        LazyVGrid(columns: columns, spacing: 1) {
+        LazyVGrid(columns: columns, spacing: 12) {
             ForEach(Array(albums.enumerated()), id: \.element.id) { index, album in
                 let sourceID = "\(gridID)|\(album.id)"
                 NavigationLink(
@@ -126,19 +121,16 @@ struct AlbumGridView: View {
                     AlbumTileCard(album: album, rank: ranked ? rankOffset + index + 1 : nil)
                         .zoomSource(id: sourceID, in: zoomNamespace)
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.975))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("\(album.releaseName) by \(album.artistName)")
                 .accessibilityValue(RewindFormat.plays(album.plays))
                 .accessibilityAddTraits(.isLink)
             }
-            if albums.count % 2 == 1 {
-                Rectangle()
-                    .fill(RewindColor.paper)
-                    .aspectRatio(1, contentMode: .fit)
-            }
         }
-        .background(RewindColor.rule)
+        .padding(.horizontal, RewindMetrics.cardPadding)
+        .padding(.bottom, RewindMetrics.cardPadding)
+        .padding(.top, 4)
     }
 }
 
@@ -147,18 +139,21 @@ private struct AlbumTileCard: View {
     let rank: Int?
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: RewindMetrics.tileRadius, style: .continuous)
         ZStack(alignment: .bottomLeading) {
             DitheredArtworkView(
                 urlString: album.artworkURL,
                 pixelGrid: 112,
+                cornerRadius: RewindMetrics.tileRadius,
                 showBorder: false,
                 accentPlaceholder: true,
+                placeholderIconOffsetY: -24,
                 allowPressReveal: true
             )
 
             LinearGradient(
                 colors: [
-                    Color.black.opacity(0.86),
+                    Color.black.opacity(0.84),
                     Color.black.opacity(0.28),
                     Color.clear,
                 ],
@@ -170,9 +165,13 @@ private struct AlbumTileCard: View {
             VStack(alignment: .leading, spacing: 2) {
                 if let rank {
                     Text(String(format: "%02d", rank))
-                        .font(RewindFont.monoSmall)
+                        .font(RewindFont.monoMicroBold)
                         .monospacedDigit()
-                        .foregroundStyle(Color.white.opacity(0.75))
+                        .foregroundStyle(Color.white.opacity(0.85))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Color.black.opacity(0.38), in: Capsule())
+                        .padding(.bottom, 2)
                 }
                 Text(album.releaseName)
                     .font(RewindFont.bodyMedium)
@@ -181,27 +180,25 @@ private struct AlbumTileCard: View {
                     .multilineTextAlignment(.leading)
                 Text(album.artistName)
                     .font(RewindFont.caption)
-                    .foregroundStyle(Color.white.opacity(0.85))
+                    .foregroundStyle(Color.white.opacity(0.86))
                     .lineLimit(1)
                 Text(RewindFormat.plays(album.plays))
                     .font(RewindFont.monoSmall)
                     .monospacedDigit()
-                    .foregroundStyle(Color.white.opacity(0.85))
+                    .foregroundStyle(Color.white.opacity(0.88))
                     .padding(.top, 2)
             }
             .padding(12)
             .allowsHitTesting(false)
         }
         .aspectRatio(1, contentMode: .fit)
-        .clipped()
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(RewindColor.rule, lineWidth: 1))
     }
 }
 
-/// Plays per calendar year bar chart matching `YearChart` in `LibraryParts.tsx`.
-/// Preserves quiet years in between so listening gaps stay visible.
-///
-/// Up to seven years share the full width; longer histories scroll horizontally (starting at the
-/// most recent year) so every bar keeps a 44pt-wide tap target and a legible label.
+/// Plays per calendar year bar chart inside a `FamilyCard`, with rounded pill-topped bars
+/// and spring selection states.
 struct YearBarChartView: View {
     let years: [YearPlays]
     var selectedYear: Int? = nil
@@ -209,8 +206,8 @@ struct YearBarChartView: View {
 
     @Environment(\.bandPaint) private var paint
 
-    private static let plotHeight: CGFloat = 112
-    private static let valueLabelHeight: CGFloat = 16
+    private static let plotHeight: CGFloat = 116
+    private static let valueLabelHeight: CGFloat = 18
     private static let fitLimit = 7
 
     var body: some View {
@@ -222,60 +219,67 @@ struct YearBarChartView: View {
             let peak = max(years.map(\.plays).max() ?? 1, 1)
             let scrolls = span.count > Self.fitLimit
 
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Text("Plays by year")
-                        .font(RewindFont.sectionTitle)
-                        .foregroundStyle(RewindColor.ink)
-                        .accessibilityAddTraits(.isHeader)
-                    if let selectedYear {
-                        Text(String(selectedYear))
-                            .font(RewindFont.monoMetricBold)
-                            .foregroundStyle(paint.accent)
-                    }
-                    Spacer(minLength: 8)
-                    if let onSelectYear, selectedYear != nil {
-                        TagButton(title: "All years", systemImage: "xmark") {
-                            onSelectYear(nil)
+            FamilyCard {
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Circle()
+                            .fill(paint.pop)
+                            .frame(width: 8, height: 8)
+                            .accessibilityHidden(true)
+                        Text("Plays by year")
+                            .font(RewindFont.sectionTitle)
+                            .foregroundStyle(RewindColor.ink)
+                            .accessibilityAddTraits(.isHeader)
+                        if let selectedYear {
+                            Text(String(selectedYear))
+                                .font(RewindFont.monoMetricBold)
+                                .foregroundStyle(paint.accent)
                         }
-                        .accessibilityLabel("Show all years")
-                    } else {
-                        Text(onSelectYear != nil ? "TAP A YEAR" : "PLAYS")
-                            .font(RewindFont.monoSmall)
-                            .foregroundStyle(RewindColor.inkMuted)
+                        Spacer(minLength: 8)
+                        if let onSelectYear, selectedYear != nil {
+                            TagButton(title: "All years", systemImage: "xmark") {
+                                onSelectYear(nil)
+                            }
+                            .accessibilityLabel("Show all years")
+                        } else {
+                            Text(onSelectYear != nil ? "Tap a year" : "Plays")
+                                .font(RewindFont.monoSmall)
+                                .foregroundStyle(RewindColor.inkMuted)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(RewindColor.surface, in: Capsule())
+                        }
                     }
-                }
-                .padding(.horizontal, RewindMetrics.gutter)
-                .frame(minHeight: 48)
-                EditorialRule()
+                    .padding(.horizontal, RewindMetrics.cardPadding)
+                    .padding(.top, 14)
+                    .padding(.bottom, 8)
 
-                Group {
-                    if scrolls {
-                        ScrollView(.horizontal, showsIndicators: false) {
-                            HStack(alignment: .bottom, spacing: 2) {
+                    Group {
+                        if scrolls {
+                            ScrollView(.horizontal, showsIndicators: false) {
+                                HStack(alignment: .bottom, spacing: 4) {
+                                    ForEach(span, id: \.self) { year in
+                                        column(year: year, plays: byYear[year] ?? 0, peak: peak)
+                                            .frame(width: RewindMetrics.minTapTarget)
+                                    }
+                                }
+                                .padding(.horizontal, RewindMetrics.cardPadding)
+                            }
+                            .defaultScrollAnchor(.trailing)
+                        } else {
+                            HStack(alignment: .bottom, spacing: 6) {
                                 ForEach(span, id: \.self) { year in
                                     column(year: year, plays: byYear[year] ?? 0, peak: peak)
-                                        .frame(width: RewindMetrics.minTapTarget)
+                                        .frame(maxWidth: .infinity)
                                 }
                             }
-                            .padding(.horizontal, RewindMetrics.gutter)
+                            .padding(.horizontal, RewindMetrics.cardPadding)
                         }
-                        .defaultScrollAnchor(.trailing)
-                    } else {
-                        HStack(alignment: .bottom, spacing: 6) {
-                            ForEach(span, id: \.self) { year in
-                                column(year: year, plays: byYear[year] ?? 0, peak: peak)
-                                    .frame(maxWidth: .infinity)
-                            }
-                        }
-                        .padding(.horizontal, RewindMetrics.gutter)
                     }
+                    .padding(.bottom, 14)
+                    .padding(.top, 4)
                 }
-                .padding(.vertical, 12)
-
-                EditorialRule()
             }
-            .background(RewindColor.paper)
         }
     }
 
@@ -283,10 +287,10 @@ struct YearBarChartView: View {
         let isSelected = selectedYear == year
         let isDimmed = selectedYear != nil && !isSelected
         let barMax = Self.plotHeight - Self.valueLabelHeight
-        let barHeight = plays > 0 ? max(4, barMax * Double(plays) / Double(peak)) : 0
+        let barHeight = plays > 0 ? max(6, barMax * Double(plays) / Double(peak)) : 0
 
-        let label = VStack(spacing: 4) {
-            VStack(spacing: 2) {
+        let label = VStack(spacing: 6) {
+            VStack(spacing: 4) {
                 Spacer(minLength: 0)
                 if plays > 0 {
                     Text(plays.formatted(.number.notation(.compactName)))
@@ -297,9 +301,15 @@ struct YearBarChartView: View {
                         )
                         .lineLimit(1)
                         .minimumScaleFactor(0.7)
-                    Rectangle()
-                        .fill(isDimmed ? RewindColor.inkSubtle.opacity(0.3) : paint.pop)
-                        .frame(height: barHeight)
+                    UnevenRoundedRectangle(
+                        topLeadingRadius: 6,
+                        bottomLeadingRadius: 2,
+                        bottomTrailingRadius: 2,
+                        topTrailingRadius: 6,
+                        style: .continuous
+                    )
+                    .fill(isDimmed ? RewindColor.inkSubtle.opacity(0.28) : paint.pop)
+                    .frame(height: barHeight)
                 }
             }
             .frame(height: Self.plotHeight)
@@ -313,13 +323,14 @@ struct YearBarChartView: View {
                 .foregroundStyle(isSelected ? paint.accent : RewindColor.inkMuted)
                 .lineLimit(1)
         }
-        .padding(.vertical, 4)
-        .background(isSelected ? paint.tint : Color.clear)
+        .padding(.vertical, 6)
+        .padding(.horizontal, 2)
+        .background(
+            isSelected ? paint.tint : Color.clear,
+            in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+        )
         .contentShape(Rectangle())
 
-        // Only years that can actually filter the page are buttons. Read-only charts (album and
-        // track pages) and empty years stay plain so they keep full-strength colour instead of
-        // the washed-out disabled-button look.
         return Group {
             if let onSelectYear, plays > 0 {
                 Button {
@@ -327,7 +338,7 @@ struct YearBarChartView: View {
                 } label: {
                     label
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(TactilePressStyle(scale: 0.95))
                 .accessibilityLabel(String(year))
                 .accessibilityValue(RewindFormat.plays(plays))
                 .accessibilityAddTraits(isSelected ? .isSelected : [])
@@ -342,14 +353,12 @@ struct YearBarChartView: View {
     }
 }
 
-/// Ranked track rows with a play-proportion underline matching `TrackChart` in `LibraryParts.tsx`.
+/// Ranked track rows with a clean rounded proportion bar underneath each track.
 struct TrackRankingListView: View {
     let artist: String
     let tracks: [TrackPlays]
     var showAlbum: Bool = false
-    /// Rank of the first row minus one, so paginated pages keep counting (11, 12, …).
     var rankOffset: Int = 0
-    /// Play count the proportion bars are scaled against; defaults to this page's top track.
     var peakPlays: Int? = nil
 
     var body: some View {
@@ -358,11 +367,11 @@ struct TrackRankingListView: View {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
                 let rank = rankOffset + index + 1
                 NavigationLink(value: LibraryRoute.track(artist: artist, track: track.trackName)) {
-                    VStack(spacing: 0) {
+                    VStack(spacing: 6) {
                         HStack(spacing: RewindMetrics.rowSpacing) {
                             RankLabel(rank: rank)
 
-                            VStack(alignment: .leading, spacing: 3) {
+                            VStack(alignment: .leading, spacing: 2) {
                                 Text(track.trackName)
                                     .font(RewindFont.bodyMedium)
                                     .foregroundStyle(RewindColor.ink)
@@ -385,12 +394,13 @@ struct TrackRankingListView: View {
 
                             PlayCountBadge(plays: track.plays)
                         }
-                        .padding(.horizontal, RewindMetrics.gutter)
-                        .padding(.vertical, RewindMetrics.rowPadding)
-                        .frame(minHeight: RewindMetrics.minTapTarget)
 
-                        ProportionBar(value: track.plays, peak: peak, height: 2, track: RewindColor.subtleRule)
+                        ProportionBar(value: track.plays, peak: peak, height: 3, track: RewindColor.surface)
+                            .padding(.leading, RewindMetrics.rankWidth + RewindMetrics.rowSpacing)
                     }
+                    .padding(.horizontal, RewindMetrics.cardPadding)
+                    .padding(.vertical, RewindMetrics.rowPadding)
+                    .frame(minHeight: RewindMetrics.minTapTarget)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
@@ -398,6 +408,11 @@ struct TrackRankingListView: View {
                 .accessibilityLabel("Number \(rank), \(track.trackName)")
                 .accessibilityValue(RewindFormat.plays(track.plays))
                 .accessibilityAddTraits(.isLink)
+
+                if index < tracks.count - 1 {
+                    EditorialRule(subtle: true)
+                        .padding(.leading, RewindMetrics.cardPadding)
+                }
             }
         }
     }

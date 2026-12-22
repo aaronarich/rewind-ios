@@ -28,17 +28,59 @@ struct BandPaintTests {
         }
     }
 
-    @Test("Every accent reads as text on paper", arguments: BandPaint.allCases, [false, true])
+    @Test("Every accent reads as text on both canvas and card", arguments: BandPaint.allCases, [false, true])
     func accentContrast(paint: BandPaint, dark: Bool) {
         #expect(contrast(paint.accentHex(dark: dark), RewindColor.paperHex(dark: dark)) >= 4.5)
+        #expect(contrast(paint.accentHex(dark: dark), RewindColor.cardHex(dark: dark)) >= 4.5)
     }
 
-    @Test("Washes match CSS color-mix")
+    @Test("Washes match sRGB color-mix")
     func mixing() {
-        // `--color-brand-soft` in light is written out as #e8f0f7 in app.css.
         #expect(BandPaint.mix(0x0057A8, 0.09, into: 0xFFFFFF) == 0xE8F0F7)
         #expect(BandPaint.mix(0x123456, 1, into: 0xFFFFFF) == 0x123456)
-        #expect(BandPaint.mix(0x123456, 0, into: 0x0A0A0B) == 0x0A0A0B)
+        #expect(BandPaint.mix(0x123456, 0, into: 0x0E0E10) == 0x0E0E10)
+    }
+}
+
+@Suite("Cassette Pull-to-Refresh Model Tests")
+struct CassetteTapeModelTests {
+    @Test("Spilled magnetic tape curve stays inside the 96x86 grid and winds down to zero")
+    func tapeCurveAndWinding() {
+        #expect(CassetteTapeModel.tapeCells.count > 200)
+        for cell in CassetteTapeModel.tapeCells {
+            #expect(cell.x >= 0 && cell.x < CassetteTapeModel.gridWidth)
+            #expect(cell.y >= CassetteTapeModel.shellTop + CassetteTapeModel.shellHeight)
+            #expect(cell.y < CassetteTapeModel.gridHeight)
+        }
+        let fullSpill = CassetteTapeModel.looseCellCount(wound: 0.0)
+        let halfSpill = CassetteTapeModel.looseCellCount(wound: 0.5)
+        let woundIn = CassetteTapeModel.looseCellCount(wound: 1.0)
+        #expect(fullSpill == CassetteTapeModel.tapeCells.count)
+        #expect(halfSpill > 0 && halfSpill < fullSpill)
+        #expect(woundIn == 0)
+    }
+
+    @Test("Left reel thickens as spilled tape winds in and label flips from REW to SIDE A")
+    func reelPackAndLabelFlip() {
+        let emptyPack = CassetteTapeModel.reelPackRadius(reelIndex: 0, wound: 0.0)
+        let fullPack = CassetteTapeModel.reelPackRadius(reelIndex: 0, wound: 1.0)
+        #expect(fullPack > emptyPack)
+        #expect(CassetteTapeModel.reelPackRadius(reelIndex: 1, wound: 0.0) == 4.5)
+        #expect(CassetteTapeModel.reelPackRadius(reelIndex: 1, wound: 1.0) == 4.5)
+
+        #expect(CassetteTapeModel.label(wound: 0.0) == "REW")
+        #expect(CassetteTapeModel.label(wound: 0.85) == "REW")
+        #expect(CassetteTapeModel.label(wound: 1.0) == "SIDE A")
+    }
+
+    @Test("Completion hop lifts upward with a slight tilt and settles cleanly to zero")
+    func completionHop() {
+        let peak = CassetteTapeModel.hopTransform(progress: 0.30)
+        #expect(peak.yOffset < -10)
+        #expect(peak.rotationDegrees < 0)
+        let rest = CassetteTapeModel.hopTransform(progress: 1.0)
+        #expect(rest.yOffset == 0)
+        #expect(rest.rotationDegrees == 0)
     }
 }
 

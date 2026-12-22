@@ -10,11 +10,14 @@ import Observation
 final class NowPlayingCoordinator {
     private(set) var serverTrack: NowPlayingTrack?
     private(set) var lastReportedAppleMusicKey: String?
+    /// Invoked whenever a playing track finishes or changes so `AppContainer` can pull the fresh scrobble.
+    var onTrackTransition: (() -> Void)?
 
     private let apiClient: RewindAPIClient
     private let appleMusic: AppleMusicScrobbler
     private let spotifyRemote: SpotifyRemoteTracker
     private var pollTask: Task<Void, Never>?
+    private var lastObservedTrackKey: String?
 
     init(
         apiClient: RewindAPIClient,
@@ -49,7 +52,8 @@ final class NowPlayingCoordinator {
         pollTask = Task { [weak self] in
             while !Task.isCancelled {
                 await self?.pollOnce(username: username, hasAPIToken: hasAPIToken)
-                try? await Task.sleep(for: .seconds(5))
+                // Server caches /now-playing for 10s, so polling faster wastes battery and rate-limit quota.
+                try? await Task.sleep(for: .seconds(10))
             }
         }
     }
@@ -75,7 +79,14 @@ final class NowPlayingCoordinator {
             // @Observable notifies on every assignment, so only write when the track actually changed;
             // otherwise the whole tab shell re-renders every 5 seconds for nothing.
             if serverTrack != next {
+                let previousKey = lastObservedTrackKey
+                let nextKey = next.map { "\($0.artistName)|\($0.trackName)" }
                 serverTrack = next
+                lastObservedTrackKey = nextKey
+                // A previous track just finished or changed -> nudge a lightweight sync.
+                if previousKey != nil, previousKey != nextKey {
+                    onTrackTransition?()
+                }
             }
         } catch {
             // Preserve last known state quietly on brief network hiccups.

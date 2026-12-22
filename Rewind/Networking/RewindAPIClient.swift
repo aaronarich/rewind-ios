@@ -4,7 +4,7 @@ enum RewindAPIError: LocalizedError, Sendable, Equatable {
     case invalidBaseURL
     case unauthorized
     case notFound
-    case rateLimited
+    case rateLimited(retryAfter: TimeInterval?)
     case serverError(Int, String)
     case decodingError(String)
     case networkError(String)
@@ -14,7 +14,7 @@ enum RewindAPIError: LocalizedError, Sendable, Equatable {
         case .invalidBaseURL: "Invalid Rewind server URL."
         case .unauthorized: "API token was rejected by Rewind. Check your token in Settings."
         case .notFound: "Endpoint or user was not found on this Rewind server."
-        case .rateLimited: "Rate limit reached — will retry shortly."
+        case .rateLimited: "Rate limit reached — will resume shortly."
         case .serverError(let code, let msg): "Server error (\(code)): \(msg)"
         case .decodingError(let msg): "Could not parse server response: \(msg)"
         case .networkError(let msg): "Network error: \(msg)"
@@ -30,16 +30,27 @@ actor RewindAPIClient {
     private var apiToken: String?
     private var etagCache: [URL: String] = [:]
     private var etagBodyCache: [URL: Data] = [:]
+    private var etagOrder: [URL] = []
+    private static let maxETagEntries = 48
     private var inertiaVersion: String?
+
+    private static func makeDefaultSession() -> URLSession {
+        let config = URLSessionConfiguration.default
+        config.timeoutIntervalForRequest = 20
+        config.timeoutIntervalForResource = 60
+        config.httpMaximumConnectionsPerHost = 6
+        config.urlCache = nil // Responses are cached in SQLite and ETag LRU.
+        return URLSession(configuration: config)
+    }
 
     init(
         baseURL: URL = URL(string: "https://rewind.aarich.dev")!,
         apiToken: String? = nil,
-        session: URLSession = .shared
+        session: URLSession? = nil
     ) {
         self.baseURL = baseURL
         self.apiToken = apiToken
-        self.session = session
+        self.session = session ?? Self.makeDefaultSession()
     }
 
     func configure(baseURL: URL, apiToken: String?) {
@@ -47,6 +58,7 @@ actor RewindAPIClient {
         self.apiToken = apiToken
         self.etagCache.removeAll()
         self.etagBodyCache.removeAll()
+        self.etagOrder.removeAll()
         self.inertiaVersion = nil
     }
 
@@ -165,7 +177,7 @@ actor RewindAPIClient {
         }
         let (_, response) = try await executeRaw(request)
         guard (200..<300).contains(response.statusCode) else {
-            throw mapStatus(response.statusCode, body: "")
+            throw mapStatus(response, body: "")
         }
     }
 
@@ -240,7 +252,7 @@ actor RewindAPIClient {
         let (data, response) = try await executeRaw(request)
         guard (200..<300).contains(response.statusCode) else {
             let text = String(data: data, encoding: .utf8) ?? ""
-            throw mapStatus(response.statusCode, body: text)
+            throw mapStatus(response, body: text)
         }
     }
 
@@ -298,7 +310,7 @@ actor RewindAPIClient {
 
             guard (200..<300).contains(response.statusCode) else {
                 let text = String(data: data, encoding: .utf8) ?? ""
-                throw mapStatus(response.statusCode, body: text)
+                throw mapStatus(response, body: text)
             }
 
             do {
@@ -324,11 +336,10 @@ actor RewindAPIClient {
         }
         guard (200..<300).contains(response.statusCode) else {
             let text = String(data: data, encoding: .utf8) ?? ""
-            throw mapStatus(response.statusCode, body: text)
+            throw mapStatus(response, body: text)
         }
         if let url = request.url, let etag = response.value(forHTTPHeaderField: "ETag") {
-            etagCache[url] = etag
-            etagBodyCache[url] = data
+            storeETag(etag, data: data, for: url)
         }
         do {
             return try JSONDecoder().decode(T.self, from: data)
@@ -362,12 +373,29 @@ actor RewindAPIClient {
         return components?.url
     }
 
-    private func mapStatus(_ code: Int, body: String) -> RewindAPIError {
-        switch code {
-        case 401, 403: .unauthorized
-        case 404: .notFound
-        case 429: .rateLimited
-        default: .serverError(code, body)
+    private func storeETag(_ etag: String, data: Data, for url: URL) {
+        etagCache[url] = etag
+        etagBodyCache[url] = data
+        etagOrder.removeAll { $0 == url }
+        etagOrder.append(url)
+        while etagOrder.count > Self.maxETagEntries {
+            let evicted = etagOrder.removeFirst()
+            etagCache.removeValue(forKey: evicted)
+            etagBodyCache.removeValue(forKey: evicted)
+        }
+    }
+
+    private func mapStatus(_ response: HTTPURLResponse, body: String) -> RewindAPIError {
+        switch response.statusCode {
+        case 401, 403:
+            return .unauthorized
+        case 404:
+            return .notFound
+        case 429:
+            let retryAfter = response.value(forHTTPHeaderField: "Retry-After").flatMap(TimeInterval.init)
+            return .rateLimited(retryAfter: retryAfter)
+        default:
+            return .serverError(response.statusCode, body)
         }
     }
 }

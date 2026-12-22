@@ -546,30 +546,196 @@ struct SubmitAdditionalInfo: Encodable, Sendable {
     }
 }
 
-// MARK: - ISO-8601 Date Parsing Helpers
+// MARK: - Fast Zero-Allocation ISO-8601 / RFC 3339 Date Parser & Formatter
 
 enum RewindDateParser {
+    /// Parses RFC 3339 / ISO-8601 (`2026-12-21T14:00:00Z`, fractional seconds, `±HH:MM` offsets)
+    /// and SQLite timestamps (`2026-12-21 14:00:00`) directly from UTF-8 bytes without allocating
+    /// `ISO8601DateFormatter` instances. Falls back to `Date.ISO8601FormatStyle` for exotic inputs.
     static func parse(_ raw: String?) -> Date? {
         guard let raw, !raw.isEmpty else { return nil }
-        let fractional = ISO8601DateFormatter()
-        fractional.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let date = fractional.date(from: raw) {
-            return date
+        if let fast = parseFastUTCOrOffset(raw) {
+            return fast
         }
-        let standard = ISO8601DateFormatter()
-        standard.formatOptions = [.withInternetDateTime]
-        if let date = standard.date(from: raw) {
-            return date
+        if let styled = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(raw) {
+            return styled
         }
-        // Fallback for SQLite space-separated timestamps (`YYYY-MM-DD HH:MM:SS`)
-        let normalized = raw.replacingOccurrences(of: " ", with: "T") + (raw.hasSuffix("Z") ? "" : "Z")
-        return standard.date(from: normalized)
+        if let styled = try? Date.ISO8601FormatStyle(includingFractionalSeconds: false).parse(raw) {
+            return styled
+        }
+        return nil
     }
 
+    /// Formats a `Date` as UTC `YYYY-MM-DDTHH:MM:SSZ` using integer calendar math (zero formatter allocation).
     static func isoString(from date: Date) -> String {
-        let formatter = ISO8601DateFormatter()
-        formatter.formatOptions = [.withInternetDateTime]
-        formatter.timeZone = TimeZone(secondsFromGMT: 0)
-        return formatter.string(from: date)
+        let totalSeconds = Int64(floor(date.timeIntervalSince1970))
+        let days = floorDiv(totalSeconds, 86_400)
+        var rem = Int(totalSeconds - days * 86_400)
+        let hour = rem / 3_600
+        rem -= hour * 3_600
+        let minute = rem / 60
+        let second = rem - minute * 60
+        let (year, month, day) = civilFromDays(days)
+
+        var bytes = [UInt8](repeating: 0, count: 20)
+        writeDigits(year, width: 4, into: &bytes, at: 0)
+        bytes[4] = 0x2D // '-'
+        writeDigits(month, width: 2, into: &bytes, at: 5)
+        bytes[7] = 0x2D // '-'
+        writeDigits(day, width: 2, into: &bytes, at: 8)
+        bytes[10] = 0x54 // 'T'
+        writeDigits(hour, width: 2, into: &bytes, at: 11)
+        bytes[13] = 0x3A // ':'
+        writeDigits(minute, width: 2, into: &bytes, at: 14)
+        bytes[16] = 0x3A // ':'
+        writeDigits(second, width: 2, into: &bytes, at: 17)
+        bytes[19] = 0x5A // 'Z'
+        return String(decoding: bytes, as: UTF8.self)
+    }
+
+    private static func parseFastUTCOrOffset(_ raw: String) -> Date? {
+        raw.utf8.withContiguousStorageIfAvailable { buf -> Date? in
+            parseBytes(buf)
+        } ?? {
+            let arr = Array(raw.utf8)
+            return arr.withUnsafeBufferPointer { parseBytes($0) }
+        }()
+    }
+
+    private static func parseBytes(_ buf: UnsafeBufferPointer<UInt8>) -> Date? {
+        let count = buf.count
+        guard count >= 19 else { return nil }
+        guard buf[4] == 0x2D, buf[7] == 0x2D,
+              (buf[10] == 0x54 || buf[10] == 0x74 || buf[10] == 0x20),
+              buf[13] == 0x3A, buf[16] == 0x3A
+        else { return nil }
+
+        guard let year = readDigits(buf, at: 0, length: 4),
+              let month = readDigits(buf, at: 5, length: 2),
+              let day = readDigits(buf, at: 8, length: 2),
+              let hour = readDigits(buf, at: 11, length: 2),
+              let minute = readDigits(buf, at: 14, length: 2),
+              let second = readDigits(buf, at: 17, length: 2)
+        else { return nil }
+
+        guard (1...12).contains(month),
+              (1...daysInMonth(year: year, month: month)).contains(day),
+              (0...23).contains(hour),
+              (0...59).contains(minute),
+              (0...60).contains(second)
+        else { return nil }
+
+        var idx = 19
+        var fraction: Double = 0
+        if idx < count, buf[idx] == 0x2E { // '.'
+            idx += 1
+            var scale = 0.1
+            var digitsSeen = 0
+            while idx < count {
+                let c = buf[idx]
+                if c >= 0x30 && c <= 0x39 {
+                    if digitsSeen < 9 {
+                        fraction += Double(c - 0x30) * scale
+                        scale *= 0.1
+                    }
+                    digitsSeen += 1
+                    idx += 1
+                } else {
+                    break
+                }
+            }
+            guard digitsSeen > 0 else { return nil }
+        }
+
+        var tzOffsetSeconds: Int64 = 0
+        if idx < count {
+            let tz = buf[idx]
+            if tz == 0x5A || tz == 0x7A { // 'Z' or 'z'
+                idx += 1
+            } else if tz == 0x2B || tz == 0x2D { // '+' or '-'
+                let sign: Int64 = tz == 0x2B ? 1 : -1
+                idx += 1
+                guard idx + 2 <= count, let tzHour = readDigits(buf, at: idx, length: 2), tzHour <= 23 else {
+                    return nil
+                }
+                idx += 2
+                var tzMin = 0
+                if idx < count {
+                    if buf[idx] == 0x3A { idx += 1 }
+                    guard idx + 2 <= count, let m = readDigits(buf, at: idx, length: 2), m <= 59 else {
+                        return nil
+                    }
+                    tzMin = m
+                    idx += 2
+                }
+                tzOffsetSeconds = sign * Int64(tzHour * 3_600 + tzMin * 60)
+            } else {
+                return nil
+            }
+        }
+        guard idx == count else { return nil }
+
+        let days = daysFromCivil(year: year, month: month, day: day)
+        let wholeSeconds = days * 86_400 + Int64(hour * 3_600 + minute * 60 + second) - tzOffsetSeconds
+        return Date(timeIntervalSince1970: Double(wholeSeconds) + fraction)
+    }
+
+    private static func readDigits(_ buf: UnsafeBufferPointer<UInt8>, at offset: Int, length: Int) -> Int? {
+        var value = 0
+        for i in 0..<length {
+            let b = buf[offset + i]
+            guard b >= 0x30 && b <= 0x39 else { return nil }
+            value = value * 10 + Int(b - 0x30)
+        }
+        return value
+    }
+
+    private static func writeDigits(_ value: Int, width: Int, into bytes: inout [UInt8], at offset: Int) {
+        var v = max(0, value)
+        for i in stride(from: width - 1, through: 0, by: -1) {
+            bytes[offset + i] = UInt8(0x30 + (v % 10))
+            v /= 10
+        }
+    }
+
+    private static func daysInMonth(year: Int, month: Int) -> Int {
+        switch month {
+        case 1, 3, 5, 7, 8, 10, 12: 31
+        case 4, 6, 9, 11: 30
+        case 2: (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) ? 29 : 28
+        default: 0
+        }
+    }
+
+    /// Howard Hinnant's civil-to-days algorithm (days since 1970-01-01).
+    private static func daysFromCivil(year: Int, month: Int, day: Int) -> Int64 {
+        let y = Int64(month <= 2 ? year - 1 : year)
+        let era = (y >= 0 ? y : y - 399) / 400
+        let yoe = y - era * 400
+        let m = Int64(month)
+        let doy = (153 * (m + (m > 2 ? -3 : 9)) + 2) / 5 + Int64(day) - 1
+        let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146_097 + doe - 719_468
+    }
+
+    /// Howard Hinnant's days-to-civil algorithm (days since 1970-01-01).
+    private static func civilFromDays(_ z: Int64) -> (year: Int, month: Int, day: Int) {
+        let shifted = z + 719_468
+        let era = (shifted >= 0 ? shifted : shifted - 146_096) / 146_097
+        let doe = shifted - era * 146_097
+        let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365
+        var y = yoe + era * 400
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+        let mp = (5 * doy + 2) / 153
+        let d = doy - (153 * mp + 2) / 5 + 1
+        let m = mp + (mp < 10 ? 3 : -9)
+        if m <= 2 { y += 1 }
+        return (Int(y), Int(m), Int(d))
+    }
+
+    private static func floorDiv(_ a: Int64, _ b: Int64) -> Int64 {
+        let q = a / b
+        let r = a % b
+        return (r != 0 && (r < 0) != (b < 0)) ? q - 1 : q
     }
 }

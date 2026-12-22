@@ -20,7 +20,6 @@ enum BayerPattern {
 /// and then drains in the same order — a dither ramp from 0% to 100% and back.
 struct DitherLoader: View {
     var size: CGFloat = 32
-    /// Defaults to the band's accent.
     var tint: Color? = nil
 
     @Environment(\.bandPaint) private var paint
@@ -32,7 +31,6 @@ struct DitherLoader: View {
             Canvas { graphics, canvasSize in
                 let cell = canvasSize.width / 4
                 let gap = max(1, (cell * 0.14).rounded())
-                // 0→1 fills the block, 1→2 drains it. Reduce Motion holds a static 50% dither.
                 let phase = reduceMotion
                     ? 0.5
                     : (context.date.timeIntervalSinceReferenceDate / 0.85).truncatingRemainder(dividingBy: 2)
@@ -60,8 +58,7 @@ struct DitherLoader: View {
     }
 }
 
-/// Indeterminate refresh strip: a blue comet whose soft tail is rendered as an ordered-dither
-/// gradient, sweeping left to right. Shown under the navigation bar while a screen refreshes.
+/// Indeterminate refresh strip: a dithered comet sweeping left to right.
 struct DitherSweepBar: View {
     var pixel: CGFloat = 2
     var tint: Color = RewindColor.brand
@@ -76,7 +73,6 @@ struct DitherSweepBar: View {
                 let progress = reduceMotion
                     ? 0.5
                     : (context.date.timeIntervalSinceReferenceDate / 1.3).truncatingRemainder(dividingBy: 1)
-                // Overscan so the comet fully enters and leaves the strip.
                 let head = progress * 1.7 - 0.2
 
                 var path = Path()
@@ -106,26 +102,25 @@ struct DitherSweepBar: View {
     }
 }
 
-/// Full-width first-load state: the dither mark over an uppercase mono caption.
+/// Full-width first-load state: the dither mark over a friendly caption.
 struct LoadingBand: View {
     var label: String = "Loading"
 
     var body: some View {
         VStack(spacing: 14) {
             DitherLoader(size: 36)
-            Text(label.uppercased())
-                .font(RewindFont.monoLabel)
-                .tracking(0.6)
+            Text(label)
+                .font(RewindFont.captionMedium)
                 .foregroundStyle(RewindColor.inkMuted)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 72)
+        .padding(.vertical, 64)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(label)
     }
 }
 
-/// Consistent empty state for bands and whole screens.
+/// Consistent, friendly empty state inside a card or screen.
 struct EmptyBand: View {
     let title: String
     var message: String? = nil
@@ -134,13 +129,18 @@ struct EmptyBand: View {
     @Environment(\.bandPaint) private var paint
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 10) {
             if let systemImage {
-                Image(systemName: systemImage)
-                    .font(.system(size: 28, weight: .light))
-                    .foregroundStyle(paint.accent)
-                    .padding(.bottom, 4)
-                    .accessibilityHidden(true)
+                ZStack {
+                    Circle()
+                        .fill(paint.soft)
+                        .frame(width: 56, height: 56)
+                    Image(systemName: systemImage)
+                        .font(.system(size: 22, weight: .semibold))
+                        .foregroundStyle(paint.accent)
+                }
+                .padding(.bottom, 4)
+                .accessibilityHidden(true)
             }
             Text(title)
                 .font(RewindFont.sectionTitle)
@@ -153,14 +153,85 @@ struct EmptyBand: View {
         }
         .multilineTextAlignment(.center)
         .frame(maxWidth: .infinity)
-        .padding(.horizontal, 32)
-        .padding(.vertical, 40)
+        .padding(.horizontal, 28)
+        .padding(.vertical, 36)
+    }
+}
+
+/// Subtle, whimsical archive sync status card shown while automatic background sync
+/// is incrementally pulling the rest of your Rewind web database.
+struct ArchiveSyncBanner: View {
+    let status: SyncStatus
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        if let total = status.totalRemoteCount,
+           total > 0,
+           !status.isFullySynced,
+           (status.isBackfilling || status.syncedCount < total)
+        {
+            let fraction = status.progress ?? 0
+            HStack(spacing: 12) {
+                if status.isBackfilling && status.backfillPausedUntil == nil {
+                    DitherLoader(size: 20, tint: BandPaint.lead.accent)
+                } else {
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(BandPaint.lead.accent)
+                }
+
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Text(headlineText)
+                            .font(RewindFont.captionMedium)
+                            .foregroundStyle(RewindColor.ink)
+                            .lineLimit(1)
+                        Spacer(minLength: 4)
+                        Text("\(status.syncedCount.formatted()) / \(total.formatted())")
+                            .font(RewindFont.monoSmallBold)
+                            .monospacedDigit()
+                            .foregroundStyle(BandPaint.lead.accent)
+                            .contentTransition(.numericText())
+                    }
+
+                    Capsule()
+                        .fill(BandPaint.lead.soft)
+                        .frame(height: 5)
+                        .overlay(alignment: .leading) {
+                            GeometryReader { proxy in
+                                Capsule()
+                                    .fill(BandPaint.lead.pop)
+                                    .frame(width: max(5, proxy.size.width * fraction))
+                                    .animation(
+                                        reduceMotion ? nil : .spring(response: 0.45, dampingFraction: 0.85),
+                                        value: fraction
+                                    )
+                            }
+                        }
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 12)
+            .background(RewindColor.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .strokeBorder(RewindColor.rule, lineWidth: 1)
+            )
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(headlineText), \(status.syncedCount) of \(total) scrobbles synced")
+        }
+    }
+
+    private var headlineText: String {
+        if let paused = status.backfillPausedUntil, paused > .now {
+            return "Pacing archive sync…"
+        }
+        return status.isBackfilling ? "Syncing full archive" : "Archive sync ready"
     }
 }
 
 extension View {
-    /// Pins a `DitherSweepBar` to the top of a scrolling screen while `isActive` is true,
-    /// replacing the small spinner that used to sit in the toolbar.
+    /// Pins a `DitherSweepBar` to the top of a screen while background report refreshes are active.
     func refreshIndicator(isActive: Bool) -> some View {
         overlay(alignment: .top) {
             if isActive {

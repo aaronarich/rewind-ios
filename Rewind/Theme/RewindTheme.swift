@@ -1,23 +1,42 @@
 import SwiftUI
 import UIKit
 
-/// Rewind design tokens mirrored from `resources/css/app.css`.
+/// Rewind's Family.co-inspired warm, high-contrast, playful color palette.
 ///
-/// The colours are Dick Bruna's: `brand` blue fills carry white text in both themes. Text, borders, bars and
-/// pixels take the colour of the band they sit in, so read those from `\.bandPaint` (see `BandPaint`).
+/// Light mode uses a warm alabaster canvas (`#F7F6F3`), crisp white floating cards (`#FFFFFF`),
+/// and Wallet Black ink (`#171717`). Dark mode uses deep warm obsidian (`#0E0E10`) with elevated
+/// charcoal cards (`#18181B`) and soft linen text (`#F5F4F1`). Every functional accent maintains
+/// >= 4.5:1 WCAG AA contrast against both canvas and card surfaces.
 enum RewindColor {
-    static let brand = Color(hex: 0x0057A8)
-    /// The theme's own accent (blue in light, yellow in dark), for chrome that belongs to no band.
+    /// Ether Blue fill that carries white text (BrandMark, active links, primary highlights).
+    static let brand = Color(hex: 0x0068D6)
+    /// The lead band's text accent (Ether Blue in light, bright Sky Blue in dark).
     static let accent = BandPaint.lead.accent
 
-    static let paper = adaptive(light: 0xFFFFFF, dark: 0x0A0A0B)
-    static let surface = adaptive(light: 0xFAFAFA, dark: 0x111113)
-    static let ink = adaptive(light: 0x000000, dark: 0xF2F2F3)
-    static let inkMuted = adaptive(light: 0x4B4B52, dark: 0xA1A1AA)
-    static let inkSubtle = adaptive(light: 0x71717A, dark: 0x8A8A93)
-    static let rule = adaptive(light: 0x000000, dark: 0xE4E4E7)
-    static let subtleRule = adaptive(light: 0x000000, lightAlpha: 0.15, dark: 0xE4E4E7, darkAlpha: 0.16)
-    static let danger = Color(hex: 0xDC2626)
+    /// Primary page canvas: warm linen in light, warm obsidian in dark.
+    static let paper = adaptive(light: 0xF7F6F3, dark: 0x0E0E10)
+    /// Elevated card surface: crisp white in light, lifted charcoal in dark.
+    static let card = adaptive(light: 0xFFFFFF, dark: 0x18181B)
+    /// Recessed interactive surface (segmented control tracks, soft pills, text inputs).
+    static let surface = adaptive(light: 0xEEEDE8, dark: 0x242428)
+    /// Primary text: Wallet Black in light, soft linen white in dark.
+    static let ink = adaptive(light: 0x171717, dark: 0xF5F4F1)
+    /// Secondary copy (> 6.2:1 contrast on both canvas and card).
+    static let inkMuted = adaptive(light: 0x5A5960, dark: 0xA4A4AD)
+    /// Tertiary metadata (>= 4.6:1 contrast on canvas and card).
+    static let inkSubtle = adaptive(light: 0x6E6D74, dark: 0x8D8D96)
+    /// Hairline structural divider.
+    static let rule = adaptive(light: 0x171717, lightAlpha: 0.11, dark: 0xFFFFFF, darkAlpha: 0.12)
+    /// Whisper-soft inner separator between list rows.
+    static let subtleRule = adaptive(light: 0x171717, lightAlpha: 0.06, dark: 0xFFFFFF, darkAlpha: 0.07)
+    /// Wallet Black primary CTA background (inverts to warm linen in dark mode).
+    static let primaryAction = adaptive(light: 0x171717, dark: 0xF5F4F1)
+    /// Foreground text on `primaryAction`.
+    static let primaryActionInk = adaptive(light: 0xFFFFFF, dark: 0x171717)
+    /// Destructive / error semantic accent.
+    static let danger = adaptive(light: 0xD1291D, dark: 0xFF6459)
+    /// Synced / positive Mint Emerald semantic accent.
+    static let success = adaptive(light: 0x007A47, dark: 0x2EE090)
 
     static func adaptive(
         light: UInt32,
@@ -31,12 +50,13 @@ enum RewindColor {
         })
     }
 
-    /// Paper and ink as raw values, for effects that write pixels instead of drawing views.
-    static func paperHex(dark: Bool) -> UInt32 { dark ? 0x0A0A0B : 0xFFFFFF }
-    static func inkHex(dark: Bool) -> UInt32 { dark ? 0xF2F2F3 : 0x000000 }
+    /// Raw canvas & ink hex values for pixel effects and contrast verification.
+    static func paperHex(dark: Bool) -> UInt32 { dark ? 0x0E0E10 : 0xF7F6F3 }
+    static func cardHex(dark: Bool) -> UInt32 { dark ? 0x18181B : 0xFFFFFF }
+    static func inkHex(dark: Bool) -> UInt32 { dark ? 0xF5F4F1 : 0x171717 }
 }
 
-/// Space Grotesk (UI sans) and Space Mono (metrics, dates, labels) matching `app.html`.
+/// Space Grotesk (friendly geometric sans) paired with Space Mono (tabular numbers, ranks, timestamps).
 enum RewindFont {
     static func sans(_ size: CGFloat, weight: Font.Weight = .regular, relativeTo textStyle: Font.TextStyle = .body) -> Font {
         Font.custom("Space Grotesk", size: size, relativeTo: textStyle).weight(weight)
@@ -47,54 +67,72 @@ enum RewindFont {
         return Font.custom(name, size: size, relativeTo: textStyle)
     }
 
-    // MARK: Type scale — every screen draws from these tokens; avoid ad-hoc sizes at call sites.
+    // MARK: Type scale — every screen draws from these tokens so Dynamic Type scales cleanly.
 
-    /// 28pt — screen-level names (artist, album, track, onboarding headline).
-    static let displayTitle = sans(28, weight: .medium, relativeTo: .title)
-    /// 32pt — headline numbers in the 2×2 Overview grid.
-    static let metricValue = sans(32, weight: .regular, relativeTo: .largeTitle)
-    /// 22pt — numbers in the single-row `MetricStrip` on drill-downs.
-    static let metricCompact = sans(22, weight: .regular, relativeTo: .title2)
-    /// 17pt — section band titles and prominent secondary names.
-    static let sectionTitle = sans(17, weight: .medium, relativeTo: .headline)
-    /// 15pt — row titles and paragraph copy.
+    /// 28pt semibold — screen-level titles (artist, album, track, onboarding headline).
+    static let displayTitle = sans(28, weight: .semibold, relativeTo: .title)
+    /// 30pt semibold — headline numbers in the Overview metrics grid.
+    static let metricValue = sans(30, weight: .semibold, relativeTo: .largeTitle)
+    /// 22pt semibold — numbers in the compact `MetricStrip` on drill-downs.
+    static let metricCompact = sans(22, weight: .semibold, relativeTo: .title2)
+    /// 18pt semibold — section card titles and prominent secondary names.
+    static let sectionTitle = sans(18, weight: .semibold, relativeTo: .headline)
+    /// 15pt — row titles, primary buttons, and paragraph copy.
     static let body = sans(15, weight: .regular, relativeTo: .body)
     static let bodyMedium = sans(15, weight: .medium, relativeTo: .body)
+    static let buttonLabel = sans(15, weight: .semibold, relativeTo: .body)
+    /// 14pt semibold — segmented tabs, filter pills, and action chips.
+    static let pillLabel = sans(14, weight: .semibold, relativeTo: .subheadline)
     /// 13pt — row subtitles and helper copy.
     static let caption = sans(13, weight: .regular, relativeTo: .footnote)
+    static let captionMedium = sans(13, weight: .medium, relativeTo: .footnote)
+    /// 12pt semibold — friendly eyebrows and card labels.
+    static let eyebrow = sans(12, weight: .semibold, relativeTo: .caption)
 
     /// 13pt mono — wordmark, inline metrics, text fields.
     static let monoMetric = mono(13, bold: false, relativeTo: .footnote)
     static let monoMetricBold = mono(13, bold: true, relativeTo: .footnote)
-    /// 12pt mono — uppercase labels, pills, badges, buttons.
+    /// 12pt mono — play counts, badges, metadata labels.
     static let monoLabel = mono(12, bold: false, relativeTo: .caption)
     static let monoLabelBold = mono(12, bold: true, relativeTo: .caption)
-    /// 11pt mono — timestamps, ranks, secondary labels.
+    /// 11pt mono — timestamps, ranks, durations.
     static let monoSmall = mono(11, bold: false, relativeTo: .caption2)
     static let monoSmallBold = mono(11, bold: true, relativeTo: .caption2)
-    /// 10pt mono — the floor. Only for dense chart ticks and tags; never for anything tappable.
+    /// 10pt mono — the floor. Only for dense chart ticks and tiny status tags; never tappable.
     static let monoMicro = mono(10, bold: false, relativeTo: .caption2)
     static let monoMicroBold = mono(10, bold: true, relativeTo: .caption2)
 }
 
-/// Shared layout constants so rows, thumbnails, and controls line up across every screen.
+/// Shared layout geometry tokens for consistent spacing, continuous corners, and >=44pt hit targets.
 enum RewindMetrics {
-    /// Horizontal page gutter.
+    /// Horizontal page margin.
     static let gutter: CGFloat = 16
+    /// Inner padding of elevated cards.
+    static let cardPadding: CGFloat = 16
+    /// Continuous corner radius for primary floating cards.
+    static let cardRadius: CGFloat = 22
+    /// Continuous corner radius for trays & bottom sheets.
+    static let trayRadius: CGFloat = 32
+    /// Continuous corner radius for inner tiles, album art, and inputs.
+    static let tileRadius: CGFloat = 14
+    /// Continuous corner radius for list thumbnails.
+    static let thumbnailRadius: CGFloat = 10
+    /// Vertical spacing between stacked cards.
+    static let sectionSpacing: CGFloat = 16
     /// Vertical padding inside list rows.
-    static let rowPadding: CGFloat = 12
-    /// Spacing between a row's leading, content, and trailing columns.
+    static let rowPadding: CGFloat = 11
+    /// Horizontal spacing inside rows.
     static let rowSpacing: CGFloat = 12
     /// Square artwork thumbnail in list rows.
-    static let thumbnail: CGFloat = 44
+    static let thumbnail: CGFloat = 46
     /// Square artwork in Artist / Album / Track headers.
-    static let heroArtwork: CGFloat = 84
-    /// Apple HIG minimum hit target. Every tappable control must reach this in both axes.
+    static let heroArtwork: CGFloat = 88
+    /// Apple HIG minimum hit target in both axes.
     static let minTapTarget: CGFloat = 44
-    /// Visible height of Liquid Glass pills (their hit area still extends to `minTapTarget`).
+    /// Height of segmented control pills and filter chips.
     static let pillHeight: CGFloat = 40
-    /// Visible height of squared editorial tag buttons (hit area extends to `minTapTarget`).
-    static let tagHeight: CGFloat = 30
+    /// Height of compact action chips (inside a 44pt hit frame).
+    static let tagHeight: CGFloat = 36
     /// Column width reserved for `01`-style rank labels.
     static let rankWidth: CGFloat = 26
 }
@@ -111,6 +149,14 @@ enum RewindAppearance: String, CaseIterable, Identifiable {
         case .system: "System"
         case .light: "Light"
         case .dark: "Dark"
+        }
+    }
+
+    var systemImage: String {
+        switch self {
+        case .system: "circle.lefthalf.filled"
+        case .light: "sun.max.fill"
+        case .dark: "moon.fill"
         }
     }
 

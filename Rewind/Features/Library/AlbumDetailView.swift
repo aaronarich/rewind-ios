@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Album drill-down view mirroring `resources/js/pages/Album.tsx`.
+/// Album drill-down view with Family.co cards and cassette pull-to-refresh.
 struct AlbumDetailView: View {
     let artistName: String
     let releaseName: String
@@ -16,67 +16,75 @@ struct AlbumDetailView: View {
 
     var body: some View {
         ScrollViewReader { proxy in
-            ScrollView {
+            CassetteRefreshScrollView(
+                onRefresh: { await loadReport(forceRemote: true) },
+                accentColor: BandPaint.last.pop
+            ) {
                 if let report {
-                    LazyVStack(spacing: 0) {
+                    LazyVStack(spacing: RewindMetrics.sectionSpacing) {
                         header(report)
 
                         YearBarChartView(years: report.years)
                             .band(.red)
 
                         if !report.tracks.isEmpty {
-                            Group {
-                                SectionBandHeader(
-                                    title: "Top tracks",
-                                    trailingLabel: "\(report.tracks.count) \(report.tracks.count == 1 ? "track" : "tracks")"
-                                )
-                                .id(Section.tracks)
-                                PagedSection(
-                                    items: report.tracks,
-                                    itemNoun: "tracks",
-                                    onPageChange: { scroll(proxy, to: .tracks) }
-                                ) { tracks, offset in
-                                    TrackRankingListView(
-                                        artist: report.artistName,
-                                        tracks: tracks,
-                                        showAlbum: false,
-                                        rankOffset: offset,
-                                        peakPlays: report.tracks.first?.plays
+                            FamilyCard {
+                                VStack(spacing: 0) {
+                                    SectionBandHeader(
+                                        title: "Top tracks",
+                                        trailingLabel: "\(report.tracks.count) \(report.tracks.count == 1 ? "track" : "tracks")"
                                     )
+                                    .id(Section.tracks)
+                                    PagedSection(
+                                        items: report.tracks,
+                                        itemNoun: "tracks",
+                                        onPageChange: { scroll(proxy, to: .tracks) }
+                                    ) { tracks, offset in
+                                        TrackRankingListView(
+                                            artist: report.artistName,
+                                            tracks: tracks,
+                                            showAlbum: false,
+                                            rankOffset: offset,
+                                            peakPlays: report.tracks.first?.plays
+                                        )
+                                    }
                                 }
-                                EditorialRule()
                             }
                             .band(.green)
                         }
 
                         if !report.recent.isEmpty {
-                            Group {
-                                SectionBandHeader(title: "Recent plays", trailingLabel: "Latest \(report.recent.count)")
-                                    .id(Section.recent)
-                                PagedSection(
-                                    items: report.recent,
-                                    itemNoun: "plays",
-                                    onPageChange: { scroll(proxy, to: .recent) }
-                                ) { listens, _ in
-                                    ListenListView(listens: listens)
+                            FamilyCard {
+                                VStack(spacing: 0) {
+                                    SectionBandHeader(title: "Recent plays", trailingLabel: "Latest \(report.recent.count)")
+                                        .id(Section.recent)
+                                    PagedSection(
+                                        items: report.recent,
+                                        itemNoun: "plays",
+                                        onPageChange: { scroll(proxy, to: .recent) }
+                                    ) { listens, _ in
+                                        ListenListView(listens: listens)
+                                    }
                                 }
-                                EditorialRule()
                             }
                             .band(.last)
                         }
                     }
-                    .padding(.bottom, 32)
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .padding(.top, 8)
+                    .padding(.bottom, 28)
                     .transition(.opacity)
                 } else {
-                    LoadingBand(label: "Loading album")
-                        .transition(.opacity)
+                    FamilyCard {
+                        LoadingBand(label: "Loading album")
+                    }
+                    .padding(.horizontal, RewindMetrics.gutter)
+                    .padding(.top, 8)
+                    .transition(.opacity)
                 }
             }
         }
         .detailScreen(title: report?.releaseName ?? releaseName, isRefreshing: isRefreshing, hasContent: report != nil)
-        .refreshable {
-            await loadReport(forceRemote: true)
-        }
         .task(id: "\(artistName)-\(releaseName)") {
             await loadReport(forceRemote: false)
         }
@@ -86,7 +94,7 @@ struct AlbumDetailView: View {
     }
 
     private func scroll(_ proxy: ScrollViewProxy, to section: Section) {
-        withAnimation(.snappy(duration: 0.3)) {
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.85)) {
             proxy.scrollTo(section, anchor: .top)
         }
     }
@@ -118,39 +126,38 @@ struct AlbumDetailView: View {
     }
 
     private func header(_ report: AlbumReport) -> some View {
-        VStack(spacing: 0) {
-            DetailHeader(
-                eyebrow: "Album",
-                title: report.releaseName,
-                artworkURL: report.summary.artworkURL,
-                onTapArtwork: report.summary.artworkURL.map { url in
-                    {
-                        lightboxItem = LightboxItem(
-                            url: url,
-                            title: report.releaseName,
-                            subtitle: "\(report.artistName) · \(RewindFormat.plays(report.summary.plays))"
-                        )
+        FamilyCard {
+            VStack(spacing: 0) {
+                DetailHeader(
+                    eyebrow: "Album",
+                    title: report.releaseName,
+                    artworkURL: report.summary.artworkURL,
+                    onTapArtwork: report.summary.artworkURL.map { url in
+                        {
+                            lightboxItem = LightboxItem(
+                                url: url,
+                                title: report.releaseName,
+                                subtitle: "\(report.artistName) · \(RewindFormat.plays(report.summary.plays))"
+                            )
+                        }
                     }
-                }
-            ) {
-                NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
-                    InlineLinkLabel(text: "by \(report.artistName) →")
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("Artist, \(report.artistName)")
-                .padding(.vertical, 2)
+                ) {
+                    NavigationLink(value: LibraryRoute.artist(name: report.artistName)) {
+                        InlineLinkLabel(text: "by \(report.artistName) →")
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Artist, \(report.artistName)")
 
-                DetailMetaText(
-                    text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))"
-                )
+                    DetailMetaText(text: "First played \(RewindFormat.shortDate(report.summary.firstPlayedAt))")
+                }
+
+                MetricStrip(items: [
+                    .init(label: "Plays", value: report.summary.plays.formatted()),
+                    .init(label: "Tracks", value: report.summary.tracks.formatted()),
+                    .init(label: "Time", value: RewindFormat.hours(fromMs: report.summary.listeningMs), accent: true),
+                ])
             }
-
-            MetricStrip(items: [
-                .init(label: "Plays", value: report.summary.plays.formatted()),
-                .init(label: "Tracks", value: report.summary.tracks.formatted()),
-                .init(label: "Time", value: RewindFormat.hours(fromMs: report.summary.listeningMs), accent: true),
-            ])
-            EditorialRule()
         }
+        .band(.last)
     }
 }

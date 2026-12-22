@@ -1,8 +1,7 @@
 import SwiftUI
 
-/// Shared header for the Artist / Album / Track drill-downs: hero cover, accent eyebrow,
-/// display title, and a slot for links and dates. One implementation keeps the three pages
-/// pixel-identical in artwork size, spacing, and type.
+/// Shared hero header for Artist / Album / Track drill-downs inside a `FamilyCard`:
+/// rounded Bayer artwork, colored eyebrow pill, display title, and metadata links.
 struct DetailHeader<Details: View>: View {
     let eyebrow: String
     let title: String
@@ -14,35 +13,46 @@ struct DetailHeader<Details: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .top, spacing: 16) {
                 if let artworkURL {
                     Button {
                         onTapArtwork?()
                     } label: {
-                        DitheredArtworkView(urlString: artworkURL, pixelGrid: 56, allowPressReveal: false)
-                            .frame(width: RewindMetrics.heroArtwork, height: RewindMetrics.heroArtwork)
+                        DitheredArtworkView(
+                            urlString: artworkURL,
+                            pixelGrid: 56,
+                            cornerRadius: RewindMetrics.tileRadius,
+                            allowPressReveal: false
+                        )
+                        .frame(width: RewindMetrics.heroArtwork, height: RewindMetrics.heroArtwork)
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(TactilePressStyle(scale: 0.96))
                     .disabled(onTapArtwork == nil)
                     .accessibilityLabel("View artwork")
                 }
-                VStack(alignment: .leading, spacing: 4) {
-                    Text(eyebrow.uppercased())
-                        .font(RewindFont.monoLabel)
+
+                VStack(alignment: .leading, spacing: 5) {
+                    Text(eyebrow)
+                        .font(RewindFont.eyebrow)
                         .foregroundStyle(paint.accent)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 3)
+                        .background(paint.soft, in: Capsule())
+
                     Text(title)
                         .font(RewindFont.displayTitle)
                         .foregroundStyle(RewindColor.ink)
                         .lineLimit(3)
-                        .minimumScaleFactor(0.7)
+                        .minimumScaleFactor(0.72)
                         .accessibilityAddTraits(.isHeader)
+
                     details()
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(RewindMetrics.gutter)
+            .padding(RewindMetrics.cardPadding)
 
-            EditorialRule()
+            EditorialRule(subtle: true)
         }
     }
 }
@@ -60,8 +70,8 @@ struct DetailMetaText: View {
 }
 
 extension View {
-    /// Common chrome for drill-down screens: paper background, inline title, the dither sweep
-    /// while refreshing, and a fade when the first report lands.
+    /// Common chrome for drill-down screens: warm canvas background, inline title,
+    /// dither sweep while refreshing, and smooth entrance fade.
     func detailScreen(title: String, isRefreshing: Bool, hasContent: Bool) -> some View {
         background(RewindColor.paper)
             .navigationTitle(title)

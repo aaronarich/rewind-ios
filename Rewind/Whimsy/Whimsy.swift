@@ -136,17 +136,17 @@ struct WhimsyOverlay: View {
                 .ignoresSafeArea()
                 .accessibilityHidden(true)
             if let notice = whimsy.notice {
-                Text(notice.uppercased())
-                    .font(RewindFont.monoLabelBold)
-                    .foregroundStyle(Color.white)
-                    .padding(.horizontal, 14)
+                Text(notice)
+                    .font(RewindFont.pillLabel)
+                    .foregroundStyle(RewindColor.primaryActionInk)
+                    .padding(.horizontal, 16)
                     .padding(.vertical, 10)
-                    .background(RewindColor.brand)
-                    .overlay(Rectangle().strokeBorder(RewindColor.rule, lineWidth: 1))
-                    // Clear of the tab bar and the Now Playing accessory above it.
+                    .background(RewindColor.primaryAction, in: Capsule())
+                    .shadow(color: Color.black.opacity(0.14), radius: 10, x: 0, y: 4)
+                    // Clear of the tab bar and the Now Playing bar above it.
                     .padding(.leading, RewindMetrics.gutter)
                     .padding(.bottom, 124)
-                    .transition(.scale(scale: 0.94, anchor: .bottomLeading).combined(with: .opacity))
+                    .transition(.scale(scale: 0.92, anchor: .bottomLeading).combined(with: .opacity))
                     .id(notice)
             }
         }
