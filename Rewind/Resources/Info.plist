@@ -40,7 +40,7 @@
 		<string>spotify</string>
 	</array>
 	<key>NSAppleMusicUsageDescription</key>
-	<string>Rewind reads your Apple Music library play history and recently played tracks so it can scrobble them directly to your Rewind server.</string>
+	<string>Rewind reads your Apple Music library play history and recently played tracks so it can scrobble them directly to your Rewind server, adds the songs and playlists you choose to copy from Spotify, and reads your library when you choose to send it to Spotify.</string>
 	<key>BGTaskSchedulerPermittedIdentifiers</key>
 	<array>
 		<string>dev.aarich.rewind.sync</string>

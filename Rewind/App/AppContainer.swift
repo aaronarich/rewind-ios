@@ -15,6 +15,11 @@ final class AppContainer {
     let appleMusicScrobbler: AppleMusicScrobbler
     let spotifyTracker: SpotifyRemoteTracker
     let nowPlaying: NowPlayingCoordinator
+    /// Held here so a transfer keeps running when its screen is closed.
+    let libraryTransfer: AppleMusicTransfer
+    let libraryExport: AppleMusicExport
+    /// True when the transfer screens run on canned data, for UI tests.
+    let usesDemoTransfer: Bool
 
     var serverURLString: String {
         didSet { UserDefaults.standard.set(serverURLString, forKey: "rewind_server_url") }
@@ -42,6 +47,11 @@ final class AppContainer {
 
     var hasAPIToken: Bool {
         !(keychain.get(.rewindAPIToken) ?? "").isEmpty
+    }
+
+    /// A transfer needs a real server and a token for it.
+    var canTransfer: Bool {
+        usesDemoTransfer || (!isDemoMode && hasAPIToken)
     }
 
     var validServerURL: URL? {
@@ -81,6 +91,23 @@ final class AppContainer {
         let token = keychain.get(.rewindAPIToken)
         let client = RewindAPIClient(baseURL: initialURL, apiToken: token)
         self.apiClient = client
+        var server: any TransferServer = client
+        var music = AppleMusicAPI(http: MusicKitAppleMusic())
+        var progressStore = TransferProgressStore()
+        var demoTransfer = false
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains(DemoTransferServer.launchArgument) {
+            demoTransfer = true
+            server = DemoTransferServer()
+            music = AppleMusicAPI(http: DemoAppleMusic())
+            progressStore = TransferProgressStore(url: URL.temporaryDirectory.appending(path: "demo-\(UUID()).json"))
+        }
+        #endif
+        self.usesDemoTransfer = demoTransfer
+        self.libraryTransfer = AppleMusicTransfer(
+            server: server, music: music, store: progressStore, onWorkingChange: { KeepAwake.set($0) }
+        )
+        self.libraryExport = AppleMusicExport(server: server, music: music, onWorkingChange: { KeepAwake.set($0) })
         self.syncEngine = SyncEngine(database: db, apiClient: client)
 
         let apple = AppleMusicScrobbler(database: db)
@@ -160,6 +187,8 @@ final class AppContainer {
 
     func signOut() async {
         nowPlaying.stopPolling()
+        libraryTransfer.reset()
+        libraryExport.reset()
         spotifyTracker.disconnect(clearCredentials: true)
         keychain.delete(.rewindAPIToken)
         try? await database.clearLibrary()
