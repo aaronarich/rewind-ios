@@ -18,6 +18,7 @@ The app follows the Rewind web design: Space Grotesk and Space Mono type, a coba
 
 - Mirrors listening history into an on-device SQLite database. Works against a stock Rewind server and switches to faster cursor sync when the optional [backend patch](backend-patch/README.md) is installed.
 - Scrobbles Apple Music plays on-device (media library play-count diffing plus MusicKit recently-played) and submits them to Rewind's ListenBrainz-compatible endpoint. Plays are queued offline and flushed in the background.
+- Moves your library between Spotify and Apple Music (Settings, Library Transfer), working with the Rewind server: songs, albums, artists and playlists in either direction. Nothing is added until you tap, and it can stop and resume. Keep the screen open while it works.
 - Shows live Spotify Now Playing while the app is in the foreground. Spotify scrobbling itself stays on Rewind's server-side poller, because iOS suspends background apps.
 
 **Interface**
@@ -39,11 +40,13 @@ The app follows the Rewind web design: Space Grotesk and Space Mono type, a coba
 2. Select the `Rewind` scheme and run it on a simulator or device.
 3. On first launch, enter your Rewind server URL, username, and an optional API token (Rewind → Settings → API Tokens). Or tap **Explore Demo Library** to try the app with sample data and no server.
 
-An API token is only needed for scrobbling Apple Music plays and deleting scrobbles. Browsing uses Rewind's public endpoints.
+An API token is only needed for scrobbling Apple Music plays, deleting scrobbles and moving your library. Browsing uses Rewind's public endpoints.
+
+Library transfer also needs the **MusicKit** app service enabled for the App ID (Apple Developer portal, Identifiers, your App ID, App Services), an Apple Music subscription with Sync Library on, and a real device (the simulator has no Apple Music account).
 
 ## Tests
 
-Unit tests (Swift Testing) cover the SQLite mirror, sync engine, Apple Music diffing, formatting, and pagination:
+Unit tests (Swift Testing) cover the SQLite mirror, sync engine, Apple Music diffing, formatting, pagination, and library transfer (against a fake Apple Music):
 
 ```bash
 xcodebuild test \
