@@ -97,7 +97,7 @@ struct TransferView: View {
                 + skipped.map(\.name).joined(separator: ", "))
         }
         if transfer.artistCount > 0 {
-            note("Apple Music does not let apps follow artists, so your \(transfer.artistCount) followed artists stay behind.")
+            note("Followed artists are not copied yet, so your \(transfer.artistCount) stay behind.")
         }
     }
 
