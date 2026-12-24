@@ -23,61 +23,29 @@ struct TransferView: View {
         .navigationBarTitleDisplayMode(.inline)
     }
 
-    @ViewBuilder
     private func status(_ transfer: AppleMusicTransfer) -> some View {
-        VStack(spacing: 16) {
-            if let error = transfer.errorMessage {
-                Text(error)
-                    .font(RewindFont.body)
-                    .foregroundStyle(RewindColor.danger)
-                    .multilineTextAlignment(.center)
-            }
-
+        TransferStatus(errorMessage: transfer.errorMessage) {
             switch transfer.phase {
             case .idle:
-                explanation("First Rewind finds your songs in Apple Music. Nothing is added until you say so.")
+                TransferExplanation("First Rewind finds your songs in Apple Music. Nothing is added until you say so.")
                 if !transfer.isWorking {
-                    action("Find my songs") { transfer.match() }
+                    TransferAction("Find my songs") { transfer.match() }
                 }
             case let .working(label, done, total):
-                DitherLoader(size: 36)
-                Text(total > 0 ? "\(label) \(done) of \(total)" : label)
-                    .font(RewindFont.monoLabel)
-                    .monospacedDigit()
-                    .foregroundStyle(RewindColor.inkMuted)
-                explanation("Keep Rewind open. If you leave, you can carry on later from where it stopped.")
-                TagButton(title: "Stop") { transfer.stop() }
+                TransferWorking(label: label, done: done, total: total) { transfer.stop() }
             case .matched:
-                explanation("Check what was not found below, then add the rest.")
-                action("Add to Apple Music") { transfer.add() }
+                TransferExplanation("Check what was not found below, then add the rest.")
+                TransferAction("Add to Apple Music") { transfer.add() }
                 TagButton(title: "Find again") { transfer.match() }
             case .finished:
-                explanation(
+                TransferExplanation(
                     transfer.failedCount == 0
                         ? "Done. Apple Music may take a few minutes to show everything."
                         : "Finished, but \(transfer.failedCount) could not be added. Add again to retry them."
                 )
-                action("Add again") { transfer.add() }
+                TransferAction("Add again") { transfer.add() }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(RewindMetrics.gutter)
-        .padding(.vertical, 16)
-    }
-
-    private func explanation(_ text: String) -> some View {
-        Text(text)
-            .font(RewindFont.body)
-            .foregroundStyle(RewindColor.inkMuted)
-            .multilineTextAlignment(.center)
-    }
-
-    private func action(_ title: String, perform: @escaping () -> Void) -> some View {
-        Button(title, action: perform)
-            .font(RewindFont.bodyMedium)
-            .buttonStyle(.glassProminent)
-            .tint(RewindColor.brand)
-            .controlSize(.large)
     }
 
     @ViewBuilder
@@ -86,18 +54,22 @@ struct TransferView: View {
         MetricStrip(items: [
             .init(label: "Songs", value: transfer.songCount.formatted()),
             .init(label: "Albums", value: transfer.albumCount.formatted()),
+            .init(label: "Artists", value: transfer.artistCount.formatted()),
+        ])
+        EditorialRule()
+        MetricStrip(items: [
             .init(label: "Playlists", value: transfer.playlists.filter(\.readable).count.formatted()),
             .init(label: "Not found", value: transfer.missing.count.formatted(), accent: true),
         ])
         EditorialRule()
 
+        if transfer.artistCount > 0 {
+            note("The artists you follow become favorites in Apple Music.")
+        }
         let skipped = transfer.playlists.filter { !$0.readable }
         if !skipped.isEmpty {
             note("Spotify does not share the songs in playlists you follow but do not own: "
                 + skipped.map(\.name).joined(separator: ", "))
-        }
-        if transfer.artistCount > 0 {
-            note("Followed artists are not copied yet, so your \(transfer.artistCount) stay behind.")
         }
     }
 

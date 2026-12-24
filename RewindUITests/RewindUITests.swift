@@ -197,6 +197,43 @@ final class RewindUITests: XCTestCase {
         XCTAssertTrue(findings.isEmpty, "Hit regions under 44pt:\n" + findings.joined(separator: "\n"))
     }
 
+    // MARK: - Library transfer
+
+    /// Canned data stands in for the server and Apple Music, which a simulator cannot reach.
+    func testLibraryTransferScreens() throws {
+        app.terminate()
+        app.launchArguments = ["-RewindDemoTransfer"]
+        app.launch()
+        enterDemoLibraryIfNeeded()
+        app.tabBars.buttons["Settings"].tap()
+
+        let copy = app.buttons["Copy Spotify Library"]
+        scroll(to: copy)
+        copy.tap()
+        let find = app.buttons["Find my songs"]
+        XCTAssertTrue(find.waitForExistence(timeout: 5))
+        snap("transfer-start")
+        find.tap()
+        let add = app.buttons["Add to Apple Music"]
+        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(element(labelBeginsWith: "Unfindable Song").waitForExistence(timeout: 3))
+        snap("transfer-matched")
+        add.tap()
+        XCTAssertTrue(app.buttons["Add again"].waitForExistence(timeout: 10))
+        snap("transfer-done")
+        app.navigationBars.buttons.firstMatch.tap()
+
+        let send = app.buttons["Send Apple Music Library"]
+        scroll(to: send)
+        send.tap()
+        let start = app.buttons["Send my library"]
+        XCTAssertTrue(start.waitForExistence(timeout: 5))
+        snap("export-start")
+        start.tap()
+        XCTAssertTrue(element(labelBeginsWith: "Sent 2 songs, 1 album, 1 artist").waitForExistence(timeout: 10))
+        snap("export-done")
+    }
+
     private func enterDemoLibraryIfNeeded() {
         let demo = app.buttons["EXPLORE DEMO LIBRARY"]
         if demo.waitForExistence(timeout: 3) {

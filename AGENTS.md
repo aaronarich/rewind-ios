@@ -18,9 +18,14 @@ Guidance for AI agents and contributors working on the native iOS companion app 
 - `Rewind/Networking/` — HTTP client (`RewindAPIClient.swift`) and sync/caching coordinator (`SyncEngine.swift`).
 - `Rewind/Tracking/` — On-device Apple Music scrobbler (`AppleMusicScrobbler.swift`), foreground-only Spotify live Now Playing (`SpotifyRemoteTracker.swift`), unified Now Playing coordinator (`NowPlayingCoordinator.swift`).
 - `Rewind/Features/` — Views grouped by feature (`Overview`, `Library`, `History`, `Search`, `NowPlaying`, `Onboarding`, `Settings`, `Transfer`).
-- `Rewind/Features/Transfer/` adds the server's Spotify library snapshot (`GET /api/transfer`) to Apple Music. It matches by ISRC, then by exact title and artist, writes nothing until the user taps Add, and saves progress so it can resume.
+- `Rewind/Features/Transfer/` moves a library between Spotify and Apple Music in both directions; the Rewind server does the Spotify half.
+  - `AppleMusicTransfer` adds the server's Spotify snapshot (`GET /api/transfer`) to Apple Music: songs and albums to the library, followed artists to favorites, and playlists. It matches by ISRC, then by exact title and artist, writes nothing until the user taps Add, and saves progress so it can resume.
+  - `AppleMusicExport` only reads Apple Music. It sends library songs, albums held in full, favorite artists and the user's own playlists to `POST /api/transfer/uploads`; the server matches and adds them to Spotify.
+  - All Apple Music access is the Apple Music API through the small `AppleMusicHTTP` protocol (`MusicKitAppleMusic` is the only file that imports MusicKit), so the logic is tested with a fake. Keep the engines free of UIKit, SwiftUI and MusicKit.
+  - Launch with `-RewindDemoTransfer` (Debug builds) to walk both screens on canned data; `testLibraryTransferScreens` does.
+  - The App ID needs the MusicKit app service enabled in the Apple Developer portal, or every request fails.
 - `Rewind/Resources/` — `Info.plist`, `Assets.xcassets`, bundled OFL fonts (`SpaceGrotesk-Variable.ttf`, `SpaceMono-Regular.ttf`, `SpaceMono-Bold.ttf`).
-- `RewindTests/` — Swift Testing suites (`RewindDatabaseTests`, `AppleMusicDiffTests`, `SyncEngineTests`, `ThemeFormattingTests`, `PaginationTests`).
+- `RewindTests/`: Swift Testing suites (`RewindDatabaseTests`, `AppleMusicDiffTests`, `SyncEngineTests`, `ThemeFormattingTests`, `PaginationTests`, `TransferTests`).
 - `RewindUITests/` — XCTest UI smoke tests that drive the Demo Library (no server needed): glass controls receive taps, every paged section pages, menus/year filter/search/album zoom work, plus a system hit-region accessibility audit.
 - `backend-patch/` — Optional 2-endpoint Rust patch for `aaronarich/rewind` adding cursor sync (`GET /api/sync/listens`) and authenticated delete (`DELETE /api/sync/listens/{listen}`).
 

@@ -24,7 +24,7 @@ enum RewindAPIError: LocalizedError, Sendable, Equatable {
 
 /// Typed async/await HTTP client for Rewind's public JSON API, ListenBrainz `/1/*` endpoints,
 /// and the optional `/api/sync/listens` incremental mirror endpoint.
-actor RewindAPIClient {
+actor RewindAPIClient: TransferServer {
     private let session: URLSession
     private var baseURL: URL
     private var apiToken: String?
@@ -184,6 +184,49 @@ actor RewindAPIClient {
             ],
             authenticated: true
         )
+    }
+
+    func startTransferUpload() async throws -> Int64 {
+        let started: TransferUploadStarted = try await post(path: "/api/transfer/uploads", body: nil)
+        return started.snapshotID
+    }
+
+    func sendTransferBatch(uploadID: Int64, _ batch: TransferUploadBatch) async throws {
+        let _: Ignored = try await post(
+            path: "/api/transfer/uploads/\(uploadID)/batches", body: try JSONEncoder().encode(batch)
+        )
+    }
+
+    func completeTransferUpload(id: Int64) async throws {
+        let _: Ignored = try await post(path: "/api/transfer/uploads/\(id)/completion", body: nil)
+    }
+
+    private struct Ignored: Decodable {}
+
+    /// An authenticated JSON `POST`. These calls are safe to repeat, so a busy server is waited for.
+    private func post<T: Decodable>(path: String, body: Data?) async throws -> T {
+        guard let token = apiToken, !token.isEmpty else {
+            throw RewindAPIError.unauthorized
+        }
+        guard let url = buildURL(path: path) else {
+            throw RewindAPIError.invalidBaseURL
+        }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("Token \(token)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        if let body {
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = body
+        }
+        for _ in 1...4 {
+            do {
+                return try await perform(request)
+            } catch RewindAPIError.rateLimited {
+                try await Task.sleep(for: .seconds(20))
+            }
+        }
+        return try await perform(request)
     }
 
     // MARK: - ListenBrainz Submission API (`/1/submit-listens`)

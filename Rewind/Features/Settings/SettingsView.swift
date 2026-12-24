@@ -139,12 +139,17 @@ struct SettingsView: View {
                 NavigationLink("Copy Spotify Library") {
                     TransferView()
                 }
-                .disabled(container.isDemoMode || !container.hasAPIToken)
+                .disabled(!container.canTransfer)
+
+                NavigationLink("Send Apple Music Library") {
+                    ExportView()
+                }
+                .disabled(!container.canTransfer)
             } header: {
-                Text("MOVE TO APPLE MUSIC")
+                Text("LIBRARY TRANSFER")
                     .font(RewindFont.monoSmall)
             } footer: {
-                Text("Adds the library snapshot taken on your Rewind server to Apple Music.")
+                Text("Move your library between Spotify and Apple Music through your Rewind server. Needs a Rewind API token.")
                     .font(RewindFont.caption)
             }
 

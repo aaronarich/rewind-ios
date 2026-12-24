@@ -48,17 +48,84 @@ struct TransferItem: Decodable, Sendable, Identifiable {
         case albumName = "album_name"
     }
 
-    var isSong: Bool { kind == "saved_track" || kind == "playlist_track" }
-    var isAlbum: Bool { kind == "saved_album" }
+    var isSong: Bool { kind == TransferKind.savedTrack || kind == TransferKind.playlistTrack }
+    var isAlbum: Bool { kind == TransferKind.savedAlbum }
+    var isArtist: Bool { kind == TransferKind.followedArtist }
 
-    /// Identifies the same song or album wherever it appears, and across snapshots.
+    /// Identifies the same song, album or artist wherever it appears, and across snapshots.
     var matchKey: String {
         if isSong, let isrc, !isrc.isEmpty {
             return "isrc:\(isrc.uppercased())"
         }
+        if isArtist {
+            return "artist:\(TransferText.normalized(name))"
+        }
         let type = isAlbum ? "album" : "song"
         return "\(type):\(TransferText.normalized(name))|\(TransferText.normalized(artistName ?? ""))"
     }
+}
+
+enum TransferKind {
+    static let savedTrack = "saved_track"
+    static let savedAlbum = "saved_album"
+    static let followedArtist = "followed_artist"
+    static let playlistTrack = "playlist_track"
+}
+
+// MARK: - Uploading an Apple Music library
+
+struct TransferUploadBatch: Encodable, Sendable, Equatable {
+    struct Playlist: Encodable, Sendable, Equatable {
+        let externalID: String
+        let name: String
+        let description: String?
+
+        enum CodingKeys: String, CodingKey {
+            case name, description
+            case externalID = "external_id"
+        }
+    }
+
+    struct Item: Encodable, Sendable, Equatable {
+        let kind: String
+        let position: Int
+        let externalID: String
+        var isrc: String?
+        let name: String
+        var artistName: String?
+        var albumName: String?
+
+        enum CodingKeys: String, CodingKey {
+            case kind, position, isrc, name
+            case externalID = "external_id"
+            case artistName = "artist_name"
+            case albumName = "album_name"
+        }
+    }
+
+    /// Set when the items are the songs of a playlist.
+    var playlist: Playlist?
+    let items: [Item]
+
+    /// The most items the server takes at once.
+    static let limit = 500
+}
+
+struct TransferUploadStarted: Decodable, Sendable {
+    let snapshotID: Int64
+
+    enum CodingKeys: String, CodingKey {
+        case snapshotID = "snapshot_id"
+    }
+}
+
+/// The half of a transfer that lives on the Rewind server.
+protocol TransferServer: Sendable {
+    func fetchTransferSnapshot() async throws -> TransferSnapshotResponse
+    func fetchTransferItems(afterID: Int64) async throws -> TransferItemsResponse
+    func startTransferUpload() async throws -> Int64
+    func sendTransferBatch(uploadID: Int64, _ batch: TransferUploadBatch) async throws
+    func completeTransferUpload(id: Int64) async throws
 }
 
 // MARK: - Matching rules
@@ -96,6 +163,7 @@ struct TransferProgress: Codable, Sendable, Equatable {
 
     var matches: [String: String] = [:]
     var addedToLibrary: Set<String> = []
+    var favoritedArtists: Set<String> = []
     /// Keyed by the Spotify playlist ID, which stays the same from one snapshot to the next.
     var playlists: [String: PlaylistState] = [:]
 
@@ -129,5 +197,11 @@ struct TransferProgressStore: Sendable {
             at: url.deletingLastPathComponent(), withIntermediateDirectories: true
         )
         try JSONEncoder().encode(progress).write(to: url, options: .atomic)
+    }
+}
+
+extension Array {
+    func chunked(_ size: Int) -> [[Element]] {
+        stride(from: 0, to: count, by: size).map { Array(self[$0..<Swift.min($0 + size, count)]) }
     }
 }
