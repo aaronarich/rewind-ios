@@ -15,6 +15,8 @@ final class AppContainer {
     let appleMusicScrobbler: AppleMusicScrobbler
     let spotifyTracker: SpotifyRemoteTracker
     let nowPlaying: NowPlayingCoordinator
+    /// Held here so a transfer keeps running when its screen is closed.
+    let libraryTransfer: AppleMusicTransfer
 
     var serverURLString: String {
         didSet { UserDefaults.standard.set(serverURLString, forKey: "rewind_server_url") }
@@ -81,6 +83,7 @@ final class AppContainer {
         let token = keychain.get(.rewindAPIToken)
         let client = RewindAPIClient(baseURL: initialURL, apiToken: token)
         self.apiClient = client
+        self.libraryTransfer = AppleMusicTransfer(apiClient: client)
         self.syncEngine = SyncEngine(database: db, apiClient: client)
 
         let apple = AppleMusicScrobbler(database: db)
@@ -160,6 +163,7 @@ final class AppContainer {
 
     func signOut() async {
         nowPlaying.stopPolling()
+        libraryTransfer.reset()
         spotifyTracker.disconnect(clearCredentials: true)
         keychain.delete(.rewindAPIToken)
         try? await database.clearLibrary()

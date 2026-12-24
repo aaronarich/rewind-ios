@@ -169,6 +169,23 @@ actor RewindAPIClient {
         }
     }
 
+    // MARK: - Library Transfer (`/api/transfer`)
+
+    func fetchTransferSnapshot() async throws -> TransferSnapshotResponse {
+        try await get(path: "/api/transfer", authenticated: true)
+    }
+
+    func fetchTransferItems(afterID: Int64) async throws -> TransferItemsResponse {
+        try await get(
+            path: "/api/transfer/items",
+            queryItems: [
+                URLQueryItem(name: "after_id", value: String(afterID)),
+                URLQueryItem(name: "limit", value: "1000"),
+            ],
+            authenticated: true
+        )
+    }
+
     // MARK: - ListenBrainz Submission API (`/1/submit-listens`)
 
     func submitPlayingNow(_ track: NowPlayingTrack) async throws {

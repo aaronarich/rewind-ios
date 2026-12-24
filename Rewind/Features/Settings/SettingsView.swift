@@ -134,6 +134,20 @@ struct SettingsView: View {
                     .font(RewindFont.caption)
             }
 
+            // MARK: - Library Transfer
+            Section {
+                NavigationLink("Copy Spotify Library") {
+                    TransferView()
+                }
+                .disabled(container.isDemoMode || !container.hasAPIToken)
+            } header: {
+                Text("MOVE TO APPLE MUSIC")
+                    .font(RewindFont.monoSmall)
+            } footer: {
+                Text("Adds the library snapshot taken on your Rewind server to Apple Music.")
+                    .font(RewindFont.caption)
+            }
+
             // MARK: - Spotify Foreground Live Now Playing
             Section {
                 Toggle("Foreground Live Now Playing", isOn: $spotify.isEnabled)

@@ -17,7 +17,8 @@ Guidance for AI agents and contributors working on the native iOS companion app 
 - `Rewind/Storage/` — `libsqlite3` wrapper (`SQLiteConnection.swift`), actor-isolated SQLite mirror + FTS5 + report cache (`RewindDatabase.swift`), Keychain (`KeychainStore.swift`), two-tier memory/disk artwork + dither cache (`ArtworkCache.swift`).
 - `Rewind/Networking/` — HTTP client (`RewindAPIClient.swift`) and sync/caching coordinator (`SyncEngine.swift`).
 - `Rewind/Tracking/` — On-device Apple Music scrobbler (`AppleMusicScrobbler.swift`), foreground-only Spotify live Now Playing (`SpotifyRemoteTracker.swift`), unified Now Playing coordinator (`NowPlayingCoordinator.swift`).
-- `Rewind/Features/` — Views grouped by feature (`Overview`, `Library`, `History`, `Search`, `NowPlaying`, `Onboarding`, `Settings`).
+- `Rewind/Features/` — Views grouped by feature (`Overview`, `Library`, `History`, `Search`, `NowPlaying`, `Onboarding`, `Settings`, `Transfer`).
+- `Rewind/Features/Transfer/` adds the server's Spotify library snapshot (`GET /api/transfer`) to Apple Music. It matches by ISRC, then by exact title and artist, writes nothing until the user taps Add, and saves progress so it can resume.
 - `Rewind/Resources/` — `Info.plist`, `Assets.xcassets`, bundled OFL fonts (`SpaceGrotesk-Variable.ttf`, `SpaceMono-Regular.ttf`, `SpaceMono-Bold.ttf`).
 - `RewindTests/` — Swift Testing suites (`RewindDatabaseTests`, `AppleMusicDiffTests`, `SyncEngineTests`, `ThemeFormattingTests`, `PaginationTests`).
 - `RewindUITests/` — XCTest UI smoke tests that drive the Demo Library (no server needed): glass controls receive taps, every paged section pages, menus/year filter/search/album zoom work, plus a system hit-region accessibility audit.
