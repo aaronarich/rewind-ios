@@ -11,6 +11,9 @@ private actor FakeServer: TransferServer {
     private(set) var batches: [TransferUploadBatch] = []
     private(set) var started = 0
     private(set) var completed = 0
+    private var completionError: RewindAPIError?
+
+    func failCompletion(with error: RewindAPIError) { completionError = error }
 
     init(playlists: [TransferPlaylist] = [], items: [TransferItem] = [], hasSnapshot: Bool = true) {
         self.playlists = playlists
@@ -44,6 +47,7 @@ private actor FakeServer: TransferServer {
     }
 
     func completeTransferUpload(id: Int64) async throws {
+        if let completionError { throw completionError }
         completed += 1
     }
 }
@@ -488,6 +492,19 @@ struct ExportTests {
         await export.wait()
 
         #expect(await server.batches.prefix(3).map(\.items.count) == [500, 500, 201])
+    }
+
+    @Test("A server still busy with the last upload is explained")
+    func serverBusy() async {
+        let server = FakeServer()
+        await server.failCompletion(with: .serverError(409, ""))
+        let export = AppleMusicExport(server: server, music: api(await appleLibrary()))
+
+        export.send()
+        await export.wait()
+
+        #expect(export.phase == .idle)
+        #expect(export.errorMessage?.contains("still adding") == true)
     }
 
     @Test("If Apple Music cannot be read, the server is left alone")

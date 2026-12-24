@@ -51,6 +51,9 @@ final class AppleMusicExport {
             } catch RewindAPIError.notFound {
                 errorMessage = TransferError.serverTooOld
                 phase = .idle
+            } catch RewindAPIError.serverError(409, _) {
+                errorMessage = TransferError.serverBusy
+                phase = .idle
             } catch {
                 errorMessage = error.localizedDescription
                 phase = .idle

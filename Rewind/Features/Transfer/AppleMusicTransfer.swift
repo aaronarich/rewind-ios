@@ -313,6 +313,7 @@ enum TransferError: LocalizedError {
     case noSnapshot
 
     static let serverTooOld = "Your Rewind server needs updating before it can take an Apple Music library."
+    static let serverBusy = "Rewind is still adding your last upload to Spotify. Send again when it has finished."
 
     var errorDescription: String? {
         switch self {
