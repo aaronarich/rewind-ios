@@ -154,6 +154,14 @@ final class RewindUITests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 5))
         snap("search-empty")
         field.tap()
+        // A slow simulator can take a moment to hand the field the keyboard, and typing before then fails.
+        let focused = NSPredicate(format: "hasKeyboardFocus == true")
+        let firstTry = XCTNSPredicateExpectation(predicate: focused, object: field)
+        if XCTWaiter.wait(for: [firstTry], timeout: 5) != .completed {
+            field.tap()
+            let secondTry = XCTNSPredicateExpectation(predicate: focused, object: field)
+            XCTAssertEqual(XCTWaiter.wait(for: [secondTry], timeout: 10), .completed)
+        }
         field.typeText("a")
         XCTAssertTrue(app.staticTexts["Artists"].waitForExistence(timeout: 5))
         snap("search-results")
